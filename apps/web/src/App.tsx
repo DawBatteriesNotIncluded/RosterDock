@@ -6,7 +6,6 @@ import type { AuthProviders, Features, TeammateTemplate } from "./api/types.ts";
 import { Shell } from "./components/Shell.tsx";
 import { Empty } from "./components/ui.tsx";
 import {
-  CreateCompanyModal,
   CreateDepartmentModal,
   CreateProjectModal,
   CreateTaskModal,
@@ -14,6 +13,9 @@ import {
   HireTeammateModal,
   NewGoalModal,
 } from "./modals/index.tsx";
+import { markSetup, resumesAfterSignIn, setupStepOf } from "./setup/setup.ts";
+import { SetupPage } from "./setup/SetupPage.tsx";
+import { SetupBanner } from "./setup/SetupSteps.tsx";
 import { useApp } from "./state/store.tsx";
 import { ActivityView } from "./views/ActivityView.tsx";
 import { afterRejectionText, ApprovalsView } from "./views/ApprovalsView.tsx";
@@ -30,7 +32,8 @@ import { TeammatesView } from "./views/TeammatesView.tsx";
 
 type ModalKind =
   | null
-  | { kind: "company" }
+  // Setting up a company, in place of the pages: a new one, or (resume) the open one where it left off.
+  | { kind: "company"; resume?: boolean }
   | { kind: "project" }
   | { kind: "department" }
   | { kind: "task" }
@@ -79,7 +82,12 @@ export function loadFeatures(
 
 export function App() {
   const app = useApp();
-  const [modal, setModal] = useState<ModalKind>(null);
+  // Back from signing in to a connector during a set-up, the set-up carries on.
+  const [modal, setModal] = useState<ModalKind>(() =>
+    resumesAfterSignIn(window.location.search) ? { kind: "company", resume: true } : null,
+  );
+  // A set-up left open in this browser, dismissed from its banner.
+  const [, setDismissed] = useState(0);
   const { data, ui, companyId, client, run, refresh, go, setUi, me } = app;
   const meId = me?.user?.id;
   // The sign-in page asks the board what is on offer; the board redirects back with ?auth_error= on a refusal.
@@ -678,6 +686,12 @@ export function App() {
     />
   );
 
+  // The step this company's set-up was left at in this browser, for whoever may carry it on.
+  const setupOpen =
+    data && (data.company.role === "owner" || data.company.role === "admin")
+      ? setupStepOf(data.company.id)
+      : null;
+
   return (
     <>
       <Shell
@@ -690,14 +704,19 @@ export function App() {
         }}
         userName={me.user?.name ?? me.teammate?.name ?? "You"}
         userRole={data?.company.role ?? "member"}
-        onNavigate={(view) =>
+        onNavigate={(view) => {
+          // Going anywhere leaves a set-up where it is; its banner leads back.
+          if (modal?.kind === "company") setModal(null);
           setUi({
             view,
             selectedTaskId: view === "board" ? ui.selectedTaskId : null,
             selectedReviewId: view === "reviews" ? ui.selectedReviewId : null,
-          })
-        }
-        onSelectCompany={app.selectCompany}
+          });
+        }}
+        onSelectCompany={(id) => {
+          if (modal?.kind === "company") setModal(null);
+          app.selectCompany(id);
+        }}
         onCreateCompany={() => setModal({ kind: "company" })}
         canCreateCompany={me.mayCreateCompany}
         onSignOut={() => {
@@ -705,22 +724,25 @@ export function App() {
         }}
         onToggleTheme={app.toggleTheme}
       >
-        {body}
+        {modal?.kind === "company" ? (
+          <SetupPage features={features} resume={modal.resume === true} onClose={() => setModal(null)} />
+        ) : (
+          <>
+            {setupOpen && data ? (
+              <SetupBanner
+                company={data.company}
+                step={setupOpen}
+                onContinue={() => setModal({ kind: "company", resume: true })}
+                onDismiss={() => {
+                  markSetup(data.company.id, null);
+                  setDismissed((n) => n + 1);
+                }}
+              />
+            ) : null}
+            {body}
+          </>
+        )}
       </Shell>
-      {modal?.kind === "company" ? (
-        <CreateCompanyModal
-          onClose={() => setModal(null)}
-          onCreate={async (input) => {
-            const co = await run(
-              () => client.createCompany(input),
-              `${input.name} created. Hire teammates and open a project.`,
-            );
-            setModal(null);
-            await app.reloadSession();
-            app.selectCompany(co.id);
-          }}
-        />
-      ) : null}
       {modal?.kind === "project" && data ? (
         <CreateProjectModal
           onClose={() => setModal(null)}

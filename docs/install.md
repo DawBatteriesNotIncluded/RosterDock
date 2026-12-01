@@ -334,7 +334,9 @@ see Peter plan, a worker run, a review open and the numbers land.
 
 1. Open the URL from `helm status` and sign in (through your provider, or the dev login on a laptop
    install).
-2. **Create your first company.** Peter is seated with it.
+2. **Create your first company.** Name it and Peter is seated with it. The set-up goes on to what the
+   company is for, its tools, its models and Peter's draft of the team (`docs/operator.md`, Setting up a
+   new company); for this demo, which hires by hand, choose **Finish later** and **Dismiss** the banner.
 3. **Teammates, Hire from template**: Ricky (researcher), Brody (requirements) and a third teammate named
    Stubby with the role "n8n engineer". Pick the engine **Stub (no model)** for all three unless the
    worker has an engine and its key (Engines on the worker, above). Or **Settings, Templates, Import a

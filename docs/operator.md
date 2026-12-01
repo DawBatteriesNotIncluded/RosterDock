@@ -137,6 +137,25 @@ menu (owners and admins); a cancelled task is reopened from Details.
 - **Stop a run.** The run panel's Stop: a queued run stops at once; a running one at its next heartbeat,
   a clone or the repository's tests in progress included.
 
+## Setting up a new company
+
+Create a company (the company menu, or the first screen of an empty board) opens five steps. Only the name
+is required; **Finish later** leaves at any point, and that browser shows a banner on the company's pages,
+for its owners and admins, until the set-up is finished or dismissed.
+
+| Step           | What it does                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name           | Makes the company, with Peter in it.                                                                                                                                                                                                                         |
+| What it is for | A few sentences, kept on the company (`settings.purpose`). It is Peter's brief: `POST /drafts/org` with no brief uses it.                                                                                                                                    |
+| Tools          | The web connection, then the connector catalog. A token is set once through `PUT /secrets/:name` and kept by name; a sign-in goes to the connector's own site and comes back to this step. All of it is Settings > Connections afterwards.                   |
+| Models         | What Peter plans with, from what works where the board runs (`settings.planner`), and Settings > Models for the company's own accounts.                                                                                                                      |
+| Peter's draft  | Peter proposes the departments, teammates, personas and tools. Each tool shows as granted on accept, to read or to ask before writing, or as not connected. Accepting creates the team and grants the connected tools; the Company page is next, for a goal. |
+
+What a board's operator decides shows in the Tools step: a connector that signs in by OAuth, and any pasted
+token, need the secret store (`ROSTERDOCK_SECRET_STORE`); a connector that runs as a command needs its line
+in `ROSTERDOCK_STDIO_COMMANDS`; a private address needs `ROSTERDOCK_PRIVATE_DESTINATIONS`. The step names
+the setting when one stands in the way.
+
 ## Changing the company from files
 
 Settings, Templates: **Export as a file** writes the company's shape (teammate templates, teammates

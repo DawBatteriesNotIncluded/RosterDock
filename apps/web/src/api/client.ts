@@ -223,7 +223,8 @@ export interface Client {
   /** Raise or lower a goal's caps; the token cap is the project's lifetime budget. */
   updateGoalCaps(companyId: string, goalId: string, caps: UpdateGoalCapsInput): Promise<GoalDetail>;
   drafts(companyId: string): Promise<Draft[]>;
-  proposeOrg(companyId: string, brief: string): Promise<Draft>;
+  /** Peter drafts departments and teammates from a brief; with none, from what the company is for. */
+  proposeOrg(companyId: string, brief?: string): Promise<Draft>;
   auditCompany(companyId: string): Promise<Draft>;
   acceptDraft(companyId: string, draftId: string): Promise<Draft>;
   rejectDraft(companyId: string, draftId: string): Promise<Draft>;
@@ -369,7 +370,7 @@ export const httpClient: Client = {
   artifactDownloadUrl: (id, r, a) => `${c(id)}/runs/${r}/artifacts/${a}/download`,
   updateGoalCaps: (id, g, caps) => request("PATCH", `${c(id)}/goals/${g}/caps`, caps),
   drafts: (id) => request("GET", `${c(id)}/drafts`),
-  proposeOrg: (id, brief) => request("POST", `${c(id)}/drafts/org`, { brief }),
+  proposeOrg: (id, brief) => request("POST", `${c(id)}/drafts/org`, brief ? { brief } : {}),
   auditCompany: (id) => request("POST", `${c(id)}/drafts/audit`, {}),
   acceptDraft: (id, d) => request("POST", `${c(id)}/drafts/${d}/accept`, {}),
   rejectDraft: (id, d) => request("POST", `${c(id)}/drafts/${d}/reject`, {}),
