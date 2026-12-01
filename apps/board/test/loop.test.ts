@@ -434,6 +434,17 @@ describe("Peter's loop", () => {
     expect(anthropic.requests).toHaveLength(asked + 1);
     expect(anew.escalated).toHaveLength(1);
     expect(await escalations()).toHaveLength(2);
+
+    // The person asks a colleague about it. A colleague's turn is not the task moving: the goal stays amber
+    // rather than going back to "In progress" over a task still blocked.
+    const mention = await api.post(`${base}/tasks/${task.id}/messages`, {
+      body: "@brody what does it need?",
+    });
+    expect(mention.status).toBe(201);
+    const during = (await api.post(`${base}/peter/pass`, {})).body;
+    expect(during.resumed).toEqual([]);
+    expect(during.escalated).toEqual([]);
+    expect((await api.get(`${base}/goals/${goal.id}`)).body.status).toBe("needs_you");
   });
 
   it("starts a review its reviewer could not start, as soon as it can", async () => {
@@ -514,7 +525,7 @@ describe("Peter's loop", () => {
     // The person raises the cap: in one pass the reviewer starts and the goal is active again.
     expect((await api.patch(`${base}/goals/${goal.id}/caps`, { tokens: 5000 })).status).toBe(200);
     const raised = await peterPass(deps(), companyId);
-    expect(raised.reviewing.map((r) => r.taskId)).toEqual([task.id]);
+    expect(raised.reviewsStarted.map((r) => r.taskId)).toEqual([task.id]);
     expect(raised.resumed).toEqual([goal.id]);
     expect(raised.escalated).toEqual([]);
     expect((await api.get(`${base}/goals/${goal.id}`)).body).toMatchObject({
@@ -528,25 +539,29 @@ describe("Peter's loop", () => {
     await team(api, base);
     const goal = (await api.post(`${base}/goals`, { text: "Two reasons to wait.", caps: { tokens: 1000 } }))
       .body;
-    const task = goal.tasks[0];
-    // The task fails for the third time, having spent past the cap: the goal is amber for the failures.
-    await board.db.query("UPDATE tasks SET replans = $2 WHERE id = $1", [task.id, MAX_REPLANS]);
-    const run = await runOf(api, base, task.id);
+    const [research, requirements] = goal.tasks;
+    // A later task waits on a person: the goal is amber for that.
+    const blocked = await api.post(`${base}/tasks/${requirements.id}/move`, {
+      status: "blocked",
+      blocker: { code: "waiting_on_person", what: "Need the price list." },
+    });
+    expect(blocked.status).toBe(200);
+    const first = await peterPass(deps(), companyId);
+    expect(first.escalated.map((e) => e.reason)).toEqual([expect.stringMatching(/is waiting on a person/)]);
+    // Then the first task's run takes the goal past its cap. The cap does not fight the wait for the card.
+    const run = await runOf(api, base, research.id);
     const claimed = await workerClaim(board, run.id);
     await workerComplete(board, claimed.token, run.id, {
-      status: "failed",
-      error: "third strike",
+      status: "completed",
+      summary: "researched",
       usage: { inputTokens: 900, outputTokens: 200 },
     });
-    const first = await peterPass(deps(), companyId);
-    expect(first.escalated.map((e) => e.reason)).toEqual([expect.stringMatching(/failed 3 times/)]);
-    // While that stands, the cap does not fight it for the card: a pass says nothing new.
     expect((await peterPass(deps(), companyId)).escalated).toEqual([]);
-    expect((await api.get(`${base}/goals/${goal.id}`)).body.attention).toMatch(/failed 3 times/);
+    expect((await api.get(`${base}/goals/${goal.id}`)).body.attention).toMatch(/is waiting on a person/);
 
-    // The person puts the task back. The failures are dealt with, the cap is not: the card says so now,
-    // and the goal does not go back to "In progress" with nothing able to start.
-    expect((await api.post(`${base}/tasks/${task.id}/move`, { status: "todo" })).status).toBe(200);
+    // The person gives the task what it asked for. The wait is dealt with, the cap is not: the card says so
+    // now, and the goal does not go back to "In progress" with nothing able to start.
+    expect((await api.post(`${base}/tasks/${requirements.id}/move`, { status: "todo" })).status).toBe(200);
     const next = await peterPass(deps(), companyId);
     expect(next.resumed).toEqual([]);
     expect(next.started).toEqual([]);
@@ -556,5 +571,61 @@ describe("Peter's loop", () => {
     const settled = await peterPass(deps(), companyId);
     expect(settled.escalated).toEqual([]);
     expect(settled.resumed).toEqual([]);
+  });
+
+  it("re-plans nothing in a goal whose token cap is spent, and re-plans the failed task once the cap is raised", async () => {
+    const { api, base, companyId } = await seedCompany(board, "l12@example.com");
+    await team(api, base);
+    const goal = (await api.post(`${base}/goals`, { text: "Fail past the cap.", caps: { tokens: 1000 } }))
+      .body;
+    const task = goal.tasks[0];
+    const run = await runOf(api, base, task.id);
+    const claimed = await workerClaim(board, run.id);
+    await workerComplete(board, claimed.token, run.id, {
+      status: "failed",
+      error: "boom",
+      usage: { inputTokens: 900, outputTokens: 200 },
+    });
+    // No run can start in the goal, so a re-plan would be a note nobody runs with and a re-plan spent.
+    for (let i = 0; i < 2; i++) {
+      const pass = await peterPass(deps(), companyId);
+      expect(pass.replanned).toEqual([]);
+      expect(pass.escalated.map((e) => e.reason)).toEqual(
+        i === 0 ? [expect.stringMatching(/^The token cap for this goal is spent/)] : [],
+      );
+    }
+    expect((await api.get(`${base}/tasks/${task.id}`)).body).toMatchObject({ status: "blocked", replans: 0 });
+    // The cap is raised: the task is re-planned as any failed run is, and the goal is active again.
+    expect((await api.patch(`${base}/goals/${goal.id}/caps`, { tokens: 5000 })).status).toBe(200);
+    const raised = await peterPass(deps(), companyId);
+    expect(raised.replanned.map((r) => r.taskId)).toEqual([task.id]);
+    expect(raised.resumed).toEqual([goal.id]);
+    expect((await api.get(`${base}/tasks/${task.id}`)).body).toMatchObject({ status: "doing", replans: 1 });
+  });
+
+  it("leaves a review a person vetoed to people, whether or not its reviewer teammate ever started", async () => {
+    const { api, base, companyId } = await seedCompany(board, "l13@example.com");
+    await team(api, base);
+    await addTeammate(api, base, "Verifier", "QA reviewer");
+    const goal = (
+      await api.post(`${base}/goals`, { text: "Approve, then think again.", caps: { tokens: 1000 } })
+    ).body;
+    const task = goal.tasks[0];
+    const run = await runOf(api, base, task.id);
+    const claimed = await workerClaim(board, run.id);
+    await workerComplete(board, claimed.token, run.id, {
+      status: "completed",
+      summary: "researched",
+      usage: { inputTokens: 900, outputTokens: 200 },
+    });
+    // The reviewer could not start (the cap), so the owner approved by hand, then took it back.
+    const review = (await api.get(`${base}/tasks/${task.id}/review`)).body;
+    expect((await api.post(`${base}/reviews/${review.id}/approve`, {})).status).toBe(200);
+    expect((await api.post(`${base}/reviews/${review.id}/veto`, { note: "Not yet." })).status).toBe(200);
+    expect((await api.patch(`${base}/goals/${goal.id}/caps`, { tokens: 5000 })).status).toBe(200);
+    const pass = await peterPass(deps(), companyId);
+    expect(pass.reviewsStarted).toEqual([]);
+    const runs = (await api.get(`${base}/tasks/${task.id}/runs`)).body as { kind: string }[];
+    expect(runs.filter((r) => r.kind === "review")).toEqual([]);
   });
 });

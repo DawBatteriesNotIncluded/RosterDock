@@ -84,8 +84,8 @@ that only a person can fix (a missing credential, no web access) turns the goal 
 until the task is blocked anew, no later pass asks the model about it or tells you again.
 
 A goal whose own token cap is spent while tasks are still open turns amber too, once, with what it has used
-of the cap: dispatch refuses every run in it, so nothing there starts until the cap is raised or the goal
-stopped. A goal already amber for something else says so once that is dealt with. A reviewer teammate who
+of the cap: dispatch refuses every run in it, so nothing there starts, and Peter re-plans no failed task
+there, until the cap is raised or the goal stopped. A goal already amber for something else says so once that is dealt with. A reviewer teammate who
 could not start when a review opened (a budget spent, the engine off) is started by Peter on a later pass,
 so a review never waits on a reviewer nobody started.
 
