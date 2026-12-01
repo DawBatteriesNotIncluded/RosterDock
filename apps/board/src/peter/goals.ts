@@ -323,11 +323,13 @@ async function planClaimed(deps: PeterDeps, first: GoalRow): Promise<GoalRow> {
   let plan: Plan | null = null;
   let planner = "heuristic";
   let usage: ModelUsage | null = null;
+  // Why the board did not accept the model's last plan, when that is how its last try ended.
+  let refusedLast: string[] | null = null;
   if (await modelAvailable(deps.model, first.company_id)) {
     // A goal routed to a department is planned from its members: the model sees and may name only them.
     const planRoster = first.department_id ? departmentRoster(roster, first.department_id) : roster;
     try {
-      // A plan the board cannot accept goes back to the model once, with the reasons, before the heuristic.
+      // A plan the board cannot accept goes back to the model once, with the reasons.
       let refused: string[] | undefined;
       for (let attempt = 1; attempt <= PLAN_ATTEMPTS && !plan; attempt++) {
         if (usage) {
@@ -339,6 +341,7 @@ async function planClaimed(deps: PeterDeps, first: GoalRow): Promise<GoalRow> {
           ]);
           usage = null;
         }
+        refusedLast = null;
         const result = await deps.model.complete({
           model: manager.model,
           effort: manager.effort,
@@ -368,13 +371,10 @@ async function planClaimed(deps: PeterDeps, first: GoalRow): Promise<GoalRow> {
           if (problems.length === 0) {
             plan = result.output;
             planner = `model:${result.model}`;
-          } else {
-            planner = `heuristic (the model's plan was refused: ${problems.slice(0, 3).join("; ")})`;
-            refused = problems;
-          }
+          } else refused = refusedLast = problems;
         } else if (result.problems?.length) {
-          planner = `heuristic (the model's plan did not fit: ${result.problems.slice(0, 3).join("; ")})`;
-          refused = result.problems;
+          // An answer that is not a plan at all (the wrong shape) is refused like a plan that does not hold.
+          refused = refusedLast = result.problems;
         } else {
           // A refusal says nothing to put right: asking again is the same question.
           planner = "heuristic (the model returned no plan)";
@@ -385,6 +385,17 @@ async function planClaimed(deps: PeterDeps, first: GoalRow): Promise<GoalRow> {
       deps.log?.warn(`Peter's model call failed for goal ${first.id}: ${(err as Error).message}`);
       planner = `heuristic (the model call failed: ${(err as Error).message.slice(0, 120)})`;
     }
+  }
+  // A plan refused on every try does not become a smaller plan by role, which knows a few roles only and
+  // would run part of the goal without saying so: the goal waits for a person, and nothing starts.
+  if (!plan && refusedLast) {
+    return escalateGoal(
+      deps,
+      first,
+      manager,
+      `I could not make a plan the board accepts (${refusedLast.slice(0, 3).join("; ")}). Nothing has started. Hand me the goal again, saying who should do what.`,
+      { usage },
+    );
   }
   if (!plan) plan = heuristicPlan(input, roster);
   if (plan.questions.length) {

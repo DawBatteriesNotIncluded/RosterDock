@@ -66,6 +66,7 @@ var name in Settings) and a row in the Approvals or Company page:
 | The approved write could not be sent        | The connection is off, gone or refusing: Settings, Connections; fix and let the teammate propose again.  |
 | Peter has questions before planning …       | The goal card: answer them; Peter plans.                                                                 |
 | Peter needs you on … (a goal turned amber)  | The goal card: a task failed three times; read the runs, fix the brief or the toolbox, restart the task. |
+| Peter needs you on … (no plan accepted)     | The goal card says why. Nothing has started: hand Peter the goal again, saying who should do what.       |
 | Pull request opened for …                   | Merge it (or not) on the git host; merging is yours by design.                                           |
 | … carries binary files a review cannot show | Reviews: the review is a person's now. Look at the files on the run, then approve or request changes.    |
 | Budget alert                                | Settings: raise the budget, or leave it and let runs wait at the gate.                                   |

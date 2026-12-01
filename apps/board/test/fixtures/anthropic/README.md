@@ -13,4 +13,5 @@ that names a teammate who is not on the roster (the board refuses it and plans b
 the Claude Code CLI, for a brief describing the front end of a nootropics maker: three departments, eight
 teammates, toolboxes `web`, `hubspot` and `gmail`, and a persona for every hire. The text is the draft that
 board recorded and the usage is what the call reported; the envelope around them is the documented one, as
-for the rest.
+for the rest. `plan-live.json` is the plan he made that day, the same way, for a goal handed to the company
+that draft made: seven tasks across its three departments, none for a reviewer.

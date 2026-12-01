@@ -385,15 +385,17 @@ describe("goals by model (recorded responses)", () => {
     expect(events).toContain("goal.planned");
   });
 
-  it("a plan the board cannot accept, or a refusal, falls back to the heuristic and says so", async () => {
+  it("a plan the board refuses twice waits for a person; a refusal or a failed call plans by role and says so", async () => {
     const { api, base } = await seedCompany(modelBoard, "g6@example.com");
     await team(api, base);
-    // Refused twice: the model had the board's reasons for its second try.
+    // Refused twice: the model had the board's reasons for its second try. Nothing is planned by role in its place.
     anthropic.queue.push("plan-invalid.json", "plan-invalid.json");
     const bad = await api.post(`${base}/goals`, { text: "Build the digest." });
-    expect(bad.body.status).toBe("active");
-    expect(bad.body.planner).toMatch(/^heuristic \(the model's plan was refused: task 1 names @nobody/);
-    expect(bad.body.tasks).toHaveLength(3);
+    expect(bad.body.status).toBe("needs_you");
+    expect(bad.body.attention).toMatch(
+      /^I could not make a plan the board accepts \(task 1 names @nobody, who is not on the roster; department "Engineering" does not exist\)\. Nothing has started\./,
+    );
+    expect(bad.body.tasks).toEqual([]);
     expect(bad.body.planningUsage.calls).toBe(2);
     anthropic.queue.push("refusal.json");
     const refused = await api.post(`${base}/goals`, { text: "Another one." });
@@ -409,14 +411,16 @@ describe("goals by model (recorded responses)", () => {
   it("is told whether the project has a repository, and plans no change to code without one", async () => {
     const { api, base } = await seedCompany(modelBoard, "g-model-repo@example.com");
     const { ricky, cody } = await team(api, base);
-    // A plan that changes code in a project with no repository goes back once with the reason, then the heuristic.
+    // A plan that changes code in a project with no repository goes back once with the reason; refused again,
+    // the goal waits for a person.
     const before = anthropic.requests.length;
     anthropic.queue.push("plan-code-change.json", "plan-code-change.json");
     const none = (await api.post(`${base}/goals`, { text: "Build the pricing calculator." })).body;
-    expect(none.planner).toMatch(
-      /^heuristic \(the model's plan was refused: task 2 is build work with no outputs, and the project has no repository to change/,
+    expect(none.status).toBe("needs_you");
+    expect(none.attention).toContain(
+      "task 2 is build work with no outputs, and the project has no repository to change",
     );
-    expect(none.tasks.at(-1).declaredOutputs).toEqual(["deliverable.md"]);
+    expect(none.tasks).toEqual([]);
     const [firstTry, secondTry] = anthropic.requests.slice(before).map((r) => r.body.messages[0]!.content);
     expect(firstTry).toContain("The project has no repository, so there is no code to change");
     expect(secondTry).toMatch(/- task 2 is build work with no outputs/);
@@ -457,6 +461,83 @@ describe("goals by model (recorded responses)", () => {
       /The board did not accept your last plan for this goal:\n- task 1 names @nobody/,
     );
     expect(secondTry).toContain(firstTry);
+  });
+});
+
+// The company Peter designed on a live board on 2026-12-01 and the goal handed to it that day
+// (fixtures/anthropic/README.md): three departments, each with a reviewer he invented or took from a template.
+// Its first plan gave a task to the safety reviewer, was refused twice, and the goal ran as one research
+// task without saying so; the sentence at the goal's end was the workaround.
+const LIVE_GOAL =
+  "Design our first product for a brand client: a daytime focus formula. Research the published human evidence for four candidate ingredients (caffeine, L-theanine, bacopa monnieri and citicoline) with cited sources, then write a formula sheet with per-serving doses and safety notes, and a one-page pitch we could send to a prospective supplement brand. Deliver documents only; contact nobody. Give tasks only to Ricky 2, Fenna and Paige: Sage and the Verifiers review that work and get no tasks of their own.";
+
+describe("goals in a company Peter designed (recorded responses)", () => {
+  async function designedCompany(email: string) {
+    const seeded = await seedCompany(modelBoard, email);
+    anthropic.queue.push("org-proposal-live.json");
+    const draft = (await seeded.api.post(`${seeded.base}/drafts/org`, { brief: "A nootropics maker." })).body;
+    expect((await seeded.api.post(`${seeded.base}/drafts/${draft.id}/accept`, {})).status).toBe(200);
+    return seeded;
+  }
+
+  it("plans a goal across the departments, and tells the model who reviews and gets no task", async () => {
+    const { api, base } = await designedCompany("g-live1@example.com");
+    anthropic.queue.push("plan-live.json");
+    const goal = (await api.post(`${base}/goals`, { text: LIVE_GOAL })).body;
+    expect(goal.status).toBe("active");
+    expect(goal.planner).toBe("model:claude-opus-5-5");
+    const mates = (await api.get(`${base}/teammates`)).body;
+    const depts = (await api.get(`${base}/departments`)).body;
+    const where = (t: any) => [
+      mates.find((m: any) => m.id === t.assignee.id).name,
+      depts.find((d: any) => d.id === t.departmentId).name,
+    ];
+    expect(goal.tasks.map(where)).toEqual([
+      ...Array.from({ length: 5 }, () => ["Ricky 2", "Ingredient Research"]),
+      ["Fenna", "Formulation"],
+      ["Paige", "Business Development"],
+    ]);
+    // The team the model may give work to, and the reviewers apart from it.
+    const system = anthropic.requests.at(-1)!.body.system!;
+    const [team, reviewers] = system.split("\nReviewers (");
+    expect(team).toContain("- @fenna (Fenna), formulator, 0 open tasks, in Formulation");
+    expect(team).not.toMatch(/@sage|@verifier/);
+    for (const line of [
+      "- @verifier (Verifier), reviewer, in Ingredient Research",
+      "- @sage (Sage), safety reviewer, in Formulation",
+      "- @verifier3 (Verifier 3), reviewer, in Business Development",
+    ])
+      expect(reviewers).toContain(line);
+    expect(reviewers).toContain("write it into the acceptance criteria of the task it checks");
+  });
+
+  it("a plan that gives a reviewer a task is refused twice, and the goal waits for a person instead of running smaller", async () => {
+    const { api, base } = await seedCompany(modelBoard, "g-live2@example.com");
+    // The recorded plan gives its sixth task to @fenna. Here Fenna is the safety reviewer, as Sage was on the
+    // day, so the board refuses it as it refused that day's plan, which nothing kept.
+    await addTeammate(api, base, "Ricky 2", "researcher");
+    await addTeammate(api, base, "Fenna", "safety reviewer");
+    await addTeammate(api, base, "Paige", "pitch lead");
+    const before = anthropic.requests.length;
+    anthropic.queue.push("plan-live.json", "plan-live.json");
+    const res = await api.post(`${base}/goals`, { text: LIVE_GOAL });
+    expect(res.status).toBe(201);
+    const goal = res.body;
+    // Planning by role would have run this as one research task for Ricky 2. Nothing starts instead.
+    expect(goal.status).toBe("needs_you");
+    expect(goal.tasks).toEqual([]);
+    expect(goal.attention).toBe(
+      "I could not make a plan the board accepts (task 6 is assigned to @fenna, a reviewer: reviewers get no tasks). Nothing has started. Hand me the goal again, saying who should do what.",
+    );
+    expect(goal.planner).toBeNull();
+    expect(goal.planningUsage.calls).toBe(2);
+    // The second try was told which task, whose, and why.
+    const second = anthropic.requests.slice(before)[1]!.body.messages[0]!.content;
+    expect(second).toContain("- task 6 is assigned to @fenna, a reviewer: reviewers get no tasks");
+    const events = (await api.get(`${base}/events`)).body;
+    expect(events.find((e: any) => e.type === "goal.escalated").payload.reason).toBe(goal.attention);
+    expect(events.map((e: any) => e.type)).not.toContain("goal.planned");
+    expect(events.map((e: any) => e.type)).not.toContain("run.queued");
   });
 });
 
