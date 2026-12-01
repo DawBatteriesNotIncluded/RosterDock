@@ -326,4 +326,34 @@ describe("Peter as architect", () => {
     // An audit proposes no toolbox.
     expect((await api.post(`${base}/drafts/audit`, {})).body.toolboxes).toEqual([]);
   });
+
+  // Setting up a new company (docs/m7.md), as its steps call the board: what the company is for is kept on
+  // it and is Peter's brief, and the team he drafts reads the web the company connected on the way.
+  it("takes what the company is for as the brief, and its draft staffs a team that reads the web", async () => {
+    const { api, base } = await seedCompany(modelBoard, "a8@example.com");
+    // Nothing said yet: there is no brief to design from.
+    const early = await api.post(`${base}/drafts/org`, {});
+    expect(early.status).toBe(400);
+    expect(early.body.error).toBe("say what the company is for first, or give a brief");
+    const purpose =
+      "The front end of a nootropics maker: research ingredients, design formulas, find a manufacturer.";
+    const saved = await api.patch(base, { settings: { purpose: `  ${purpose}\n` } });
+    expect(saved.status).toBe(200);
+    expect(saved.body.settings.purpose).toBe(purpose);
+    expect((await api.patch(base, { settings: { purpose: "x".repeat(4001) } })).status).toBe(400);
+    expect((await api.post(`${base}/connections`, { name: "web", kind: "web" })).status).toBe(201);
+    anthropic.queue.push("org-proposal-live.json");
+    const draft = await api.post(`${base}/drafts/org`, {});
+    expect(draft.status).toBe(201);
+    expect(draft.body.brief).toBe(purpose);
+    expect(anthropic.requests.at(-1)!.body.messages[0]!.content).toContain(`The owner asks:\n${purpose}`);
+    // A brief given outright is still the brief.
+    anthropic.queue.push("refusal.json");
+    const other = await api.post(`${base}/drafts/org`, { brief: "Add a finance function." });
+    expect(other.body.brief).toBe("Add a finance function.");
+    expect((await api.post(`${base}/drafts/${draft.body.id}/accept`, {})).status).toBe(200);
+    const mates = (await api.get(`${base}/teammates`)).body.filter((t: any) => t.name !== "Peter");
+    expect(mates).toHaveLength(8);
+    for (const t of mates) expect(t.toolbox).toContainEqual({ connection: "web", mode: "read" });
+  });
 });

@@ -140,6 +140,15 @@ export async function describeDraft(db: Queryable, companyId: string, row: Draft
   return (await describeDrafts(db, companyId, [row]))[0]!;
 }
 
+/** What the company is for, as a person wrote it when setting it up (`settings.purpose`); empty when unsaid. */
+export async function companyPurpose(db: Queryable, companyId: string): Promise<string> {
+  const res = await db.query<{ purpose: string | null }>(
+    "SELECT settings->>'purpose' AS purpose FROM companies WHERE id = $1",
+    [companyId],
+  );
+  return (res.rows[0]?.purpose ?? "").trim();
+}
+
 export async function listDrafts(db: Queryable, companyId: string): Promise<DraftRow[]> {
   return (
     await db.query<DraftRow>("SELECT * FROM drafts WHERE company_id = $1 ORDER BY created_at DESC", [

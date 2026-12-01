@@ -6,6 +6,7 @@ import {
   UpdateGoalCapsSchema,
 } from "@rosterdock/shared";
 import type { FastifyInstance } from "fastify";
+import { HttpError } from "../http-error.js";
 import {
   answerGoal,
   createGoal,
@@ -21,6 +22,7 @@ import {
 import {
   acceptDraft,
   auditCompany,
+  companyPurpose,
   describeDraft,
   describeDrafts,
   listDrafts,
@@ -145,8 +147,11 @@ export function registerPeterRoutes(app: FastifyInstance, deps: PeterDeps, plann
     { config: { action: "department.manage" } },
     async (req, reply) => {
       const body = parseBody(ProposeOrgSchema, req.body);
+      // With no brief, what the company is for is the brief (setting up a new company, docs/m7.md).
+      const brief = body.brief ?? (await companyPurpose(deps.db, req.companyId));
+      if (brief.length < 3) throw new HttpError(400, "say what the company is for first, or give a brief");
       reply.code(201);
-      return describeDraft(deps.db, req.companyId, await proposeOrg(deps, req.companyId, body.brief));
+      return describeDraft(deps.db, req.companyId, await proposeOrg(deps, req.companyId, brief));
     },
   );
   app.post(

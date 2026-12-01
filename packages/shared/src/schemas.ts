@@ -191,6 +191,8 @@ export type PlannerSettings = z.infer<typeof PlannerSettingsSchema>;
 
 export const CompanySettingsSchema = z
   .object({
+    /** What the company is for, in a person's words: Peter's brief when he drafts its team. */
+    purpose: z.string().trim().max(4000).optional(),
     planner: PlannerSettingsSchema.optional(),
     drift: DriftSettingsSchema.optional(),
     notify: NotifySettingsSchema.optional(),
@@ -683,8 +685,8 @@ export const AnswerGoalSchema = z.object({
 export const DRAFT_KINDS = ["org", "audit"] as const;
 export const DRAFT_STATUSES = ["proposed", "accepted", "rejected"] as const;
 export const ProposeOrgSchema = z.object({
-  /** What the company needs, in the owner's words. */
-  brief: z.string().trim().min(3).max(4000),
+  /** What the company needs, in the owner's words. Left out: what the company is for (`settings.purpose`). */
+  brief: z.string().trim().min(3).max(4000).optional(),
 });
 export type ProposeOrgInput = z.infer<typeof ProposeOrgSchema>;
 export type CreateGoalInput = z.infer<typeof CreateGoalSchema>;
