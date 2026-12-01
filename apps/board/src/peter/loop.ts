@@ -10,12 +10,13 @@
 // live writes stay gates.
 
 import { asSentence, blockerKind, type ActorRef, type EventRecord, type EventType } from "@rosterdock/shared";
+import { usedInWindow } from "../budgets/service.js";
 import { recordPlanningUsage } from "../budgets/usage.js";
 import type { EventBus } from "../events/bus.js";
 import { HttpError } from "../http-error.js";
 import { mutate } from "../mutate.js";
 import { chasePass, DEFAULT_CHASE_OPTIONS, type ChaseOptions } from "../runs/chase.js";
-import { dispatchRun, type RunRow } from "../runs/service.js";
+import { dispatchReviewRun, dispatchRun, type RunRow } from "../runs/service.js";
 import { artifactText } from "../storage/artifacts.js";
 import { postMessage, TASK_SELECT, type TaskRow } from "../tasks/service.js";
 import { teammateNamed } from "../tasks/waiting.js";
@@ -45,6 +46,8 @@ export interface PassResult {
   started: { taskId: string; runId: string }[];
   replanned: { taskId: string; runId: string; replans: number }[];
   restarted: { taskId: string; runId: string }[];
+  /** Reviews whose reviewer teammate could not start when the review opened, started now. */
+  reviewing: { taskId: string; runId: string }[];
   escalated: { goalId: string; reason: string }[];
   /** Escalated goals a person has dealt with, active again. */
   resumed: string[];
@@ -451,6 +454,35 @@ async function tendReviews(deps: PeterDeps, companyId: string, out: PassResult):
   }
 }
 
+// --- 4a. Reviews whose reviewer never started ---------------------------------
+
+/**
+ * A reviewer teammate is started once, when the review opens or a person names them. When that start is
+ * refused (a budget spent, the engine off) nothing else starts them, and the task sat In review for good.
+ * Every pass tries again until the reviewer has had a run on this round. What became of that run is not
+ * this step's to mend: one that ran and decided nothing leaves the review to a person.
+ */
+async function startReviews(deps: PeterDeps, companyId: string, out: PassResult): Promise<void> {
+  const waiting = await deps.db.query<{ id: string; task_id: string; round: number; reviewer_id: string }>(
+    `SELECT r.id, r.task_id, r.round, r.reviewer_id
+     FROM reviews r JOIN tasks t ON t.id = r.task_id
+     WHERE r.company_id = $1 AND r.status = 'open' AND r.reviewer_kind = 'teammate' AND t.status = 'review'
+       AND NOT EXISTS (SELECT 1 FROM runs x WHERE x.task_id = t.id AND x.kind = 'review'
+                       AND x.teammate_id = r.reviewer_id AND x.created_at >= r.opened_at)
+       AND NOT EXISTS (SELECT 1 FROM goals g WHERE g.id = t.goal_id AND g.status IN ('stopped', 'done'))
+     ORDER BY r.opened_at LIMIT 20`,
+    [companyId],
+  );
+  for (const review of waiting.rows) {
+    try {
+      const run = await dispatchReviewRun(deps.db, deps.queue, companyId, review);
+      out.reviewing.push({ taskId: review.task_id, runId: run.id });
+    } catch {
+      // Still cannot start: the next pass tries again.
+    }
+  }
+}
+
 // --- 5. Waits only a person can end: told to a person, once per wait ---------
 
 class MovedMeanwhile extends Error {}
@@ -649,16 +681,73 @@ async function closeGoals(deps: PeterDeps, companyId: string, out: PassResult): 
   }
 }
 
-// --- 4b. Escalated goals a person has dealt with carry on ---------------------
+// --- 4b. Goals whose own token cap is spent -----------------------------------
+
+/** How the reason starts, whatever the numbers have grown to since it was said. */
+const CAP_SPENT = "The token cap for this goal is spent";
+
+/**
+ * Open goals whose token cap is spent while tasks are still open, each with what a person is told. Dispatch
+ * refuses every run in such a goal, so nothing in it moves until a person raises the cap or stops it.
+ */
+async function spentCaps(deps: PeterDeps, companyId: string): Promise<Map<string, string>> {
+  const capped = await deps.db.query<{ id: string; tokens_limit: string }>(
+    `SELECT g.id, b.tokens_limit::text AS tokens_limit FROM goals g
+       JOIN budgets b ON b.company_id = g.company_id AND b.scope_kind = 'goal' AND b.scope_id = g.id
+     WHERE g.company_id = $1 AND g.status IN ('active', 'needs_you')
+       AND EXISTS (SELECT 1 FROM tasks t WHERE t.goal_id = g.id AND t.status NOT IN ('done', 'cancelled'))`,
+    [companyId],
+  );
+  const spent = new Map<string, string>();
+  for (const goal of capped.rows) {
+    const limit = Number(goal.tokens_limit);
+    const used = await usedInWindow(deps.db, companyId, "goal", goal.id, "goal");
+    if (used >= limit)
+      spent.set(
+        goal.id,
+        `${CAP_SPENT}: ${used.toLocaleString()} of ${limit.toLocaleString()} tokens. Nothing new starts until you raise the cap on the goal's card, or stop the goal.`,
+      );
+  }
+  return spent;
+}
+
+/**
+ * A goal still active with its cap spent turns amber, once: it was "In progress" on its card with nothing
+ * able to start. A goal already amber for something else keeps that reason until it is dealt with
+ * (resumeGoals), so two reasons never take the card from each other pass after pass.
+ */
+async function holdSpentGoals(
+  deps: PeterDeps,
+  companyId: string,
+  spent: Map<string, string>,
+  out: PassResult,
+): Promise<void> {
+  for (const [goalId, reason] of spent) {
+    const goal = await goalOf(deps, goalId);
+    if (goal?.status !== "active") continue;
+    const manager = await managerFor(deps.db, companyId, goal.department_id);
+    if (!manager) continue;
+    await escalateGoal(deps, goal, manager, reason);
+    out.escalated.push({ goalId, reason });
+  }
+}
+
+// --- 4c. Escalated goals a person has dealt with carry on ---------------------
 
 /**
  * An escalated goal starts nothing while it waits for a person. Once nothing in
  * it is still what Peter escalated (a task blocked by its runs or by a write
  * that is no longer pending, with nothing running; a review sent back past the
  * round cap with nobody working on it) and no question is open, it is active
- * again and its ready tasks start in the same pass.
+ * again and its ready tasks start in the same pass. Unless its token cap is
+ * spent: then it stays amber, saying so.
  */
-async function resumeGoals(deps: PeterDeps, companyId: string, out: PassResult): Promise<void> {
+async function resumeGoals(
+  deps: PeterDeps,
+  companyId: string,
+  spent: Map<string, string>,
+  out: PassResult,
+): Promise<void> {
   const live =
     "SELECT 1 FROM runs x WHERE x.task_id = t.id AND x.status IN ('queued', 'running', 'interrupted')";
   const rows = await deps.db.query<GoalRow>(
@@ -677,6 +766,15 @@ async function resumeGoals(deps: PeterDeps, companyId: string, out: PassResult):
   for (const goal of rows.rows) {
     const manager = await managerFor(deps.db, companyId, goal.department_id);
     if (!manager) continue;
+    const capSpent = spent.get(goal.id);
+    if (capSpent) {
+      // What it was amber for is dealt with; the cap is not. The card says so from now on.
+      if (!goal.attention?.startsWith(CAP_SPENT)) {
+        await escalateGoal(deps, goal, manager, capSpent);
+        out.escalated.push({ goalId: goal.id, reason: capSpent });
+      }
+      continue;
+    }
     await mutate(deps.db, companyId, { kind: "teammate", id: manager.id }, async (ctx) => {
       const resumed = await ctx.client.query(
         "UPDATE goals SET status = 'active', attention = NULL, updated_at = now() WHERE id = $1 AND status = 'needs_you'",
@@ -705,6 +803,7 @@ export async function peterPass(
     started: [],
     replanned: [],
     restarted: [],
+    reviewing: [],
     escalated: [],
     resumed: [],
     chased: 0,
@@ -716,7 +815,10 @@ export async function peterPass(
   await replanFailures(deps, companyId, out);
   await replanRejections(deps, companyId, out);
   await tendReviews(deps, companyId, out);
-  await resumeGoals(deps, companyId, out);
+  await startReviews(deps, companyId, out);
+  const spent = await spentCaps(deps, companyId);
+  await holdSpentGoals(deps, companyId, spent, out);
+  await resumeGoals(deps, companyId, spent, out);
   await rebalance(deps, companyId, out);
   out.started = await startReadyTasks(deps, companyId, null);
   await escalateWaits(deps, companyId, out, opts.chase?.blockedForMs ?? DEFAULT_CHASE_OPTIONS.blockedForMs);

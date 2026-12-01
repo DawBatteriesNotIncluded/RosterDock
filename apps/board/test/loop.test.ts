@@ -435,4 +435,126 @@ describe("Peter's loop", () => {
     expect(anew.escalated).toHaveLength(1);
     expect(await escalations()).toHaveLength(2);
   });
+
+  it("starts a review its reviewer could not start, as soon as it can", async () => {
+    const { api, base, companyId } = await seedCompany(board, "l9@example.com");
+    await team(api, base);
+    await addTeammate(api, base, "Verifier", "QA reviewer");
+    const goal = (await api.post(`${base}/goals`, { text: "Stay under the cap.", caps: { tokens: 1000 } }))
+      .body;
+    const task = goal.tasks[0];
+    const reviewRuns = async () =>
+      ((await api.get(`${base}/tasks/${task.id}/runs`)).body as { kind: string; status: string }[]).filter(
+        (r) => r.kind === "review",
+      );
+    // The author's run takes the goal past its cap as it finishes, so the reviewer's run is refused.
+    const run = await runOf(api, base, task.id);
+    const claimed = await workerClaim(board, run.id);
+    await workerComplete(board, claimed.token, run.id, {
+      status: "completed",
+      summary: "researched",
+      usage: { inputTokens: 900, outputTokens: 200 },
+    });
+    expect((await api.get(`${base}/tasks/${task.id}/review`)).body).toMatchObject({
+      status: "open",
+      reviewer: { name: "Verifier" },
+    });
+    expect(await reviewRuns()).toEqual([]);
+    // While the cap is spent a pass can start nothing.
+    await peterPass(deps(), companyId);
+    expect(await reviewRuns()).toEqual([]);
+    // A person raises the cap. On a live board the review then sat In review for good, "Verifier reviewing"
+    // on its card and nobody reading it. Now the reviewer starts on the next pass, once.
+    expect((await api.patch(`${base}/goals/${goal.id}/caps`, { tokens: 5000 })).status).toBe(200);
+    await peterPass(deps(), companyId);
+    expect(await reviewRuns()).toMatchObject([{ status: "queued" }]);
+    await peterPass(deps(), companyId);
+    expect(await reviewRuns()).toHaveLength(1);
+  });
+
+  it("turns a goal amber, once, while its token cap is spent with work left, and carries on when the cap is raised", async () => {
+    const { api, base, companyId } = await seedCompany(board, "l10@example.com");
+    await team(api, base);
+    await addTeammate(api, base, "Verifier", "QA reviewer");
+    const goal = (await api.post(`${base}/goals`, { text: "Spend it all.", caps: { tokens: 1000 } })).body;
+    const task = goal.tasks[0];
+    const run = await runOf(api, base, task.id);
+    const claimed = await workerClaim(board, run.id);
+    await workerComplete(board, claimed.token, run.id, {
+      status: "completed",
+      summary: "researched",
+      usage: { inputTokens: 900, outputTokens: 200 },
+    });
+    const escalations = async () =>
+      ((await api.get(`${base}/events`)).body as { type: string }[]).filter(
+        (e) => e.type === "goal.escalated",
+      );
+
+    // Nothing in the goal can start. On a live board its card went on saying "In progress".
+    const told = await peterPass(deps(), companyId);
+    expect(told.escalated).toEqual([
+      {
+        goalId: goal.id,
+        reason:
+          "The token cap for this goal is spent: 1,100 of 1,000 tokens. Nothing new starts until you raise the cap on the goal's card, or stop the goal.",
+      },
+    ]);
+    expect((await api.get(`${base}/goals/${goal.id}`)).body).toMatchObject({
+      status: "needs_you",
+      attention: told.escalated[0]!.reason,
+    });
+    // Told once, however many passes go by.
+    for (let i = 0; i < 3; i++) {
+      const pass = await peterPass(deps(), companyId);
+      expect(pass.escalated).toEqual([]);
+      expect(pass.resumed).toEqual([]);
+    }
+    expect(await escalations()).toHaveLength(1);
+
+    // The person raises the cap: in one pass the reviewer starts and the goal is active again.
+    expect((await api.patch(`${base}/goals/${goal.id}/caps`, { tokens: 5000 })).status).toBe(200);
+    const raised = await peterPass(deps(), companyId);
+    expect(raised.reviewing.map((r) => r.taskId)).toEqual([task.id]);
+    expect(raised.resumed).toEqual([goal.id]);
+    expect(raised.escalated).toEqual([]);
+    expect((await api.get(`${base}/goals/${goal.id}`)).body).toMatchObject({
+      status: "active",
+      attention: null,
+    });
+  });
+
+  it("keeps a goal amber for its spent cap after whatever else it waited for is dealt with", async () => {
+    const { api, base, companyId } = await seedCompany(board, "l11@example.com");
+    await team(api, base);
+    const goal = (await api.post(`${base}/goals`, { text: "Two reasons to wait.", caps: { tokens: 1000 } }))
+      .body;
+    const task = goal.tasks[0];
+    // The task fails for the third time, having spent past the cap: the goal is amber for the failures.
+    await board.db.query("UPDATE tasks SET replans = $2 WHERE id = $1", [task.id, MAX_REPLANS]);
+    const run = await runOf(api, base, task.id);
+    const claimed = await workerClaim(board, run.id);
+    await workerComplete(board, claimed.token, run.id, {
+      status: "failed",
+      error: "third strike",
+      usage: { inputTokens: 900, outputTokens: 200 },
+    });
+    const first = await peterPass(deps(), companyId);
+    expect(first.escalated.map((e) => e.reason)).toEqual([expect.stringMatching(/failed 3 times/)]);
+    // While that stands, the cap does not fight it for the card: a pass says nothing new.
+    expect((await peterPass(deps(), companyId)).escalated).toEqual([]);
+    expect((await api.get(`${base}/goals/${goal.id}`)).body.attention).toMatch(/failed 3 times/);
+
+    // The person puts the task back. The failures are dealt with, the cap is not: the card says so now,
+    // and the goal does not go back to "In progress" with nothing able to start.
+    expect((await api.post(`${base}/tasks/${task.id}/move`, { status: "todo" })).status).toBe(200);
+    const next = await peterPass(deps(), companyId);
+    expect(next.resumed).toEqual([]);
+    expect(next.started).toEqual([]);
+    expect(next.escalated.map((e) => e.reason)).toEqual([
+      expect.stringMatching(/^The token cap for this goal is spent: 1,100 of 1,000 tokens\./),
+    ]);
+    const settled = await peterPass(deps(), companyId);
+    expect(settled.escalated).toEqual([]);
+    expect(settled.resumed).toEqual([]);
+  });
 });
