@@ -21,3 +21,5 @@ Start with the [project README](../README.md) for what RosterDock is and the fre
 - [`m7.md`](m7.md) and [`m8.md`](m8.md): the next two, planned: full autonomy, then shared instances
 - [`backlog.md`](backlog.md): what waits outside the current milestone
 - [`releasing.md`](releasing.md): how a release is cut
+- [`agents/`](agents/): how the engineering agent skills are set up here: the issue tracker, the triage labels,
+  and where terms and decisions live
