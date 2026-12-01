@@ -1,6 +1,7 @@
 // Peter as architect: from a brief he proposes departments, teammates,
-// toolboxes and policies as a draft; a person accepts it and the org is
-// created; nobody is granted a tool. He audits a company for idle teammates,
+// toolboxes and policies as a draft; a person accepts it, the org is created
+// and each teammate is granted the tools named that the company has
+// connected. He audits a company for idle teammates,
 // missing reviewers and leads, unseated teammates and wide sandboxes. Model
 // against recorded responses, heuristic otherwise. No network.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -66,7 +67,7 @@ describe("Peter as architect", () => {
     expect(finn.personaMd).toMatch(/finance analyst/);
     expect(finn.engine).toBe("claude_code");
     expect(finn.model).toBe("claude-opus-5-5");
-    // Toolboxes are recommendations on the draft, not grants: the teammate carries no tool.
+    // The company has not connected Xero, so nobody is granted it: the teammate carries no tool.
     expect(JSON.stringify(finn)).not.toContain("xero");
     const events = (await api.get(`${base}/events`)).body.map((e: any) => e.type);
     expect(events).toContain("draft.proposed");
@@ -104,7 +105,7 @@ describe("Peter as architect", () => {
     // A brief nothing matches gets the default pair.
     const dflt = (await api.post(`${base}/drafts/org`, { brief: "Make us better." })).body;
     expect(dflt.proposal.departments.map((d: any) => d.name)).toEqual(["Engineering"]);
-    expect(dflt.proposal.summary).toContain("nothing is granted");
+    expect(dflt.proposal.summary).toContain("Accepting grants each teammate the tools named");
   });
 
   it("audits the company: idle and unseated teammates, no reviewer, no lead, a sandbox wider than its policy", async () => {
@@ -209,6 +210,7 @@ describe("Peter as architect", () => {
     expect(req.body.system).toContain("Global templates:");
     expect(req.body.system).toContain("- Ricky: researcher");
     expect(req.body.messages[0]!.content).toContain("Staff a research agency");
+    expect(req.body.system).toContain("Connections the company has:\n- none yet");
     const accepted = (await api.post(`${base}/drafts/${res.body.id}/accept`, {})).body;
     expect(accepted.outcome.teammates.map((t: any) => t.name)).toEqual([
       "Ricky",
@@ -224,5 +226,104 @@ describe("Peter as architect", () => {
     expect(again.planner).toMatch(
       /^heuristic \(the model's proposal was refused: department "Research agency" already exists/,
     );
+  });
+
+  // The draft Peter proposed on a live board on 2026-12-01 (fixtures/anthropic/README.md): three departments,
+  // toolboxes web, hubspot and gmail. Accepted then, it granted nothing, and the first task had no web.
+  it("grants every teammate the tools their department's draft names that the company has connected", async () => {
+    const { api, base } = await seedCompany(modelBoard, "a6@example.com");
+    await api.post(`${base}/connections`, { name: "web", kind: "web" });
+    await api.post(`${base}/connections`, {
+      name: "hubspot",
+      catalogId: "hubspot",
+      url: "https://mcp.hubspot.test/mcp",
+      authEnvName: "HUBSPOT_MCP_TOKEN",
+    });
+    anthropic.queue.push("org-proposal-live.json");
+    const draft = (await api.post(`${base}/drafts/org`, { brief: "The front end of a nootropics maker." }))
+      .body;
+    expect(draft.planner).toBe("model:claude-opus-5-5");
+    // Peter is told what the company has connected, by the names a toolbox must use.
+    expect(anthropic.requests.at(-1)!.body.system).toContain(
+      "Connections the company has:\n- web: the board's own web reader\n- hubspot: HubSpot",
+    );
+    const accepted = await api.post(`${base}/drafts/${draft.id}/accept`, {});
+    expect(accepted.status).toBe(200);
+    const toolboxOf = async (name: string) =>
+      (await api.get(`${base}/teammates`)).body.find((t: any) => t.name === name).toolbox;
+    // A read-only department reads; the web connection has nothing that writes, so it is read everywhere.
+    expect(await toolboxOf("Ricky 2")).toEqual([{ connection: "web", mode: "read" }]);
+    expect(await toolboxOf("Sage")).toEqual([{ connection: "web", mode: "read" }]);
+    // Business Development works on drafts: HubSpot's writes ask. Its reviewer gets the same tools.
+    const business = [
+      { connection: "web", mode: "read" },
+      { connection: "hubspot", mode: "ask" },
+    ];
+    expect(await toolboxOf("Paige")).toEqual(business);
+    expect(await toolboxOf("Verifier 3")).toEqual(business);
+    // What was granted, and what the company has not connected, is on the draft's outcome.
+    expect(accepted.body.outcome.toolboxes).toEqual([
+      { department: "Ingredient Research", tools: [{ name: "web", connection: "web", mode: "read" }] },
+      { department: "Formulation", tools: [{ name: "web", connection: "web", mode: "read" }] },
+      {
+        department: "Business Development",
+        tools: [
+          { name: "web", connection: "web", mode: "read" },
+          { name: "hubspot", connection: "hubspot", mode: "ask" },
+          { name: "gmail", connection: null, mode: null },
+        ],
+      },
+    ]);
+    // Peter is still not granted anything, and each hire's event carries its toolbox.
+    expect(await toolboxOf("Peter")).toEqual([]);
+    const hired = (await api.get(`${base}/events`)).body.filter(
+      (e: any) => e.type === "teammate.created" && e.payload.name === "Paige",
+    );
+    expect(hired[0].payload.toolbox).toEqual(business);
+    // The persona Peter wrote for this company is the hire's; the template beside it gives the brain.
+    const mates = (await api.get(`${base}/teammates`)).body;
+    const ricky = mates.find((t: any) => t.name === "Ricky 2");
+    expect(ricky.personaMd).toMatch(/^You research nootropic ingredients from published evidence\./);
+    expect([ricky.engine, ricky.model, ricky.avatar]).toEqual(["claude_code", "claude-sonnet-5-5", "R"]);
+    expect(mates.find((t: any) => t.name === "Sage").personaMd).toMatch(
+      /^You are the safety and regulatory reviewer for formulas\./,
+    );
+  });
+
+  it("says on a draft what accepting it now would grant: by a connection's name, its catalog entry, or the web connection", async () => {
+    const { api, base } = await seedCompany(modelBoard, "a7@example.com");
+    await api.post(`${base}/connections`, { name: "reader", kind: "web" });
+    anthropic.queue.push("org-proposal-live.json");
+    const draft = (await api.post(`${base}/drafts/org`, { brief: "The front end of a nootropics maker." }))
+      .body;
+    const business = (d: any) => d.toolboxes.find((x: any) => x.department === "Business Development").tools;
+    expect(draft.toolboxes.map((x: any) => x.department)).toEqual([
+      "Ingredient Research",
+      "Formulation",
+      "Business Development",
+    ]);
+    expect(business(draft)).toEqual([
+      { name: "web", connection: "reader", mode: "read" },
+      { name: "hubspot", connection: null, mode: null },
+      { name: "gmail", connection: null, mode: null },
+    ]);
+    // A connection added since is in the draft the next time it is read, and in what accepting grants.
+    await api.post(`${base}/connections`, {
+      name: "crm",
+      catalogId: "hubspot",
+      url: "https://mcp.hubspot.test/mcp",
+      authEnvName: "HUBSPOT_MCP_TOKEN",
+    });
+    const listed = (await api.get(`${base}/drafts`)).body.find((d: any) => d.id === draft.id);
+    expect(business(listed)[1]).toEqual({ name: "hubspot", connection: "crm", mode: "ask" });
+    const accepted = (await api.post(`${base}/drafts/${draft.id}/accept`, {})).body;
+    expect(business(accepted)).toEqual(business(listed));
+    const paige = (await api.get(`${base}/teammates`)).body.find((t: any) => t.name === "Paige");
+    expect(paige.toolbox).toEqual([
+      { connection: "reader", mode: "read" },
+      { connection: "crm", mode: "ask" },
+    ]);
+    // An audit proposes no toolbox.
+    expect((await api.post(`${base}/drafts/audit`, {})).body.toolboxes).toEqual([]);
   });
 });

@@ -69,7 +69,7 @@ var name in Settings) and a row in the Approvals or Company page:
 | Pull request opened for …                   | Merge it (or not) on the git host; merging is yours by design.                                           |
 | … carries binary files a review cannot show | Reviews: the review is a person's now. Look at the files on the run, then approve or request changes.    |
 | Budget alert                                | Settings: raise the budget, or leave it and let runs wait at the gate.                                   |
-| Peter proposes … / audited …                | The Company page: accept or decline the draft.                                                           |
+| Peter proposes … / audited …                | The Company page: accept or decline the draft. Accepting grants the connected tools the draft names.     |
 | … runs cost 3× their usual                  | The teammate's page and their last runs; a bigger model, a bigger task, or a loop. Nothing stopped.      |
 
 A task waiting on a person is amber on the board, "Needs you", and turns its goal amber (a task outside any

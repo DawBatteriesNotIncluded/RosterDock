@@ -580,7 +580,7 @@ export interface ProposedDepartment {
   name: string;
   writePolicy: WritePolicy;
   policy: string;
-  /** MCP servers by name: a recommendation, granted by nobody until approvals (M5). */
+  /** Connections by name. Accepting the draft grants the ones the company has (`Draft.toolboxes`). */
   toolbox: string[];
   teammates: ProposedTeammate[];
 }
@@ -603,6 +603,12 @@ export interface AuditReport {
 }
 
 /** What Peter proposes as architect; a person accepts it. */
+/** One department's toolbox on a draft; `connection` and `mode` are null for a tool the company has not connected. */
+export interface DraftToolbox {
+  department: string;
+  tools: { name: string; connection: string | null; mode: "read" | "ask" | null }[];
+}
+
 export interface Draft {
   id: string;
   companyId: string;
@@ -615,7 +621,13 @@ export interface Draft {
   createdBy: ActorRef;
   decidedBy: ActorRef | null;
   decidedAt: string | null;
-  outcome: { departments: { id: string; name: string }[]; teammates: { id: string; name: string }[] } | null;
+  outcome: {
+    departments: { id: string; name: string }[];
+    teammates: { id: string; name: string }[];
+    toolboxes?: DraftToolbox[];
+  } | null;
+  /** An org draft's toolboxes: what accepting it now would grant while it is open, what it granted after. */
+  toolboxes: DraftToolbox[];
   createdAt: string;
   updatedAt: string;
 }
