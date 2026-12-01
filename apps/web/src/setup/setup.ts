@@ -2,7 +2,7 @@
 // comes next, where a set-up left off in this browser, what each connector in the catalog asks a person
 // for, and what Peter's draft grants when it is accepted.
 import type { CreateConnectionInput, PlannerSettings } from "@rosterdock/shared";
-import type { CatalogEntry, Draft, DraftToolbox, Features, PlannerInfo } from "../api/types.ts";
+import type { CatalogEntry, Connection, Draft, DraftToolbox, Features, PlannerInfo } from "../api/types.ts";
 import { stdioListed } from "../views/ConnectionsPanel.tsx";
 
 export type SetupStep = "name" | "purpose" | "tools" | "models" | "team";
@@ -94,6 +94,8 @@ export function resumesAfterSignIn(search: string, kept: Kept | null = browserSt
 export interface ConnectorAsk {
   /** Why it cannot be added from here yet; null when it can. */
   blocked: string | null;
+  /** With a reason: in two or three words, whether this board lacks something or it is added elsewhere. */
+  where: string | null;
   /** It is reached over the network, so its address is asked for. */
   address: boolean;
   /** How it lets the board in: a token kept under a name, a sign-in on its own site, or nothing. */
@@ -116,6 +118,7 @@ export function connectorAsk(entry: CatalogEntry, features: Features): Connector
           : null;
   return {
     blocked,
+    where: !blocked ? null : entry.kind === "openapi" ? "In Settings" : "Not on this board yet",
     address: entry.transport === "http",
     access,
     ownApp: access === "signin" && !!entry.clientSecretEnvExample,
@@ -152,8 +155,8 @@ export function secretNameFor(entry: CatalogEntry, form: ConnectorForm): string 
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/** What is still to fill in, in a sentence; null when the connector can be added. */
-export function connectorProblem(entry: CatalogEntry, form: ConnectorForm): string | null {
+/** What is still to fill in, in a sentence; null when the connector can be added. `secret` is a pasted value. */
+export function connectorProblem(entry: CatalogEntry, form: ConnectorForm, secret = ""): string | null {
   if (entry.transport === "http") {
     if (!form.url.trim()) return "Give its address.";
     if (!/^https?:\/\/\S+$/i.test(form.url.trim())) return "Its address starts with https:// or http://.";
@@ -164,6 +167,7 @@ export function connectorProblem(entry: CatalogEntry, form: ConnectorForm): stri
   } else if (form.tokenName.trim() && !ENV_NAME.test(form.tokenName.trim())) {
     return `A token's name is letters, digits and underscores, like ${entry.authEnvExample ?? "ACME_TOKEN"}.`;
   }
+  if (secret.trim() && !secretNameFor(entry, form)) return "Give the name the token is kept under.";
   return null;
 }
 
@@ -187,6 +191,65 @@ export function connectorRequest(entry: CatalogEntry, form: ConnectorForm): Crea
         }
       : undefined,
   };
+}
+
+/** The board as a set-up calls it for one company: each a call Settings or the Company page already makes. */
+export interface SetupBoard {
+  createConnection(input: CreateConnectionInput): Promise<Connection>;
+  /** The one call that carries a value: write-only, under its name (`PUT /secrets/:name`). */
+  setSecret(name: string, value: string): Promise<unknown>;
+  checkConnection(connectionId: string): Promise<Connection>;
+  discoverConnection(connectionId: string): Promise<Connection>;
+  /** Peter drafts the team from what the company is for. */
+  proposeOrg(): Promise<Draft>;
+  rejectDraft(draftId: string): Promise<Draft>;
+}
+
+const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/**
+ * Add a connector: null once it is added and answering, or why not. The connection is made first, so a
+ * refusal keeps no token; then a pasted value goes under its name, where the board keeps values at all
+ * (`keepsSecrets`). A server that needs no sign-in is then asked whether it answers and, when it does, for
+ * its tools, so a draft's grants are exact; one that does not answer stays added, and the reason comes back.
+ */
+export async function addConnector(
+  board: SetupBoard,
+  entry: CatalogEntry,
+  form: ConnectorForm,
+  secret: string,
+  keepsSecrets: boolean,
+): Promise<string | null> {
+  try {
+    const made = await board.createConnection(connectorRequest(entry, form));
+    const name = secretNameFor(entry, form);
+    if (keepsSecrets && name && secret.trim()) await board.setSecret(name, secret);
+    if (made.oauth || made.kind !== "mcp") return null;
+    const checked = await board.checkConnection(made.id);
+    if (!checked.lastCheck?.ok)
+      return `${entry.name} is added, but it did not answer (${checked.lastCheck?.error ?? "no reason given"}). Check it again in Settings, Connections.`;
+    await board.discoverConnection(made.id);
+    return null;
+  } catch (err) {
+    return reason(err);
+  }
+}
+
+/**
+ * Ask Peter for a draft: null once there is a new one, or why not. The draft that was open is declined only
+ * then, so the Company page keeps one open draft, and a failure loses nothing.
+ */
+export async function askPeterAgain(
+  board: SetupBoard,
+  open: Pick<Draft, "id"> | null,
+): Promise<string | null> {
+  try {
+    await board.proposeOrg();
+    if (open) await board.rejectDraft(open.id);
+    return null;
+  } catch (err) {
+    return reason(err);
+  }
 }
 
 /**

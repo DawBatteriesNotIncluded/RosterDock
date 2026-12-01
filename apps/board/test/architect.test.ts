@@ -314,8 +314,29 @@ describe("Peter as architect", () => {
       url: "https://mcp.hubspot.test/mcp",
       authEnvName: "HUBSPOT_MCP_TOKEN",
     });
-    const listed = (await api.get(`${base}/drafts`)).body.find((d: any) => d.id === draft.id);
+    const read = async () => (await api.get(`${base}/drafts`)).body.find((d: any) => d.id === draft.id);
+    const listed = await read();
     expect(business(listed)[1]).toEqual({ name: "hubspot", connection: "crm", mode: "ask" });
+    // A connection switched off is not one the company has: nobody is granted it, and Peter is not told of
+    // it, until it is switched on again.
+    const crm = (await api.get(`${base}/connections`)).body.find((c: any) => c.name === "crm");
+    await api.patch(`${base}/connections/${crm.id}`, { enabled: false });
+    expect(business(await read())[1]).toEqual({ name: "hubspot", connection: null, mode: null });
+    anthropic.queue.push("refusal.json");
+    await api.post(`${base}/drafts/org`, { brief: "And a support desk." });
+    const told = anthropic.requests.at(-1)!.body.system;
+    expect(told).toContain("- reader: the board's own web reader");
+    expect(told).not.toContain("- crm:");
+    await api.patch(`${base}/connections/${crm.id}`, { enabled: true });
+    // With every tool that writes switched off, what is left only reads, whatever the department allows.
+    const writes = crm.tools.filter((t: any) => t.write).map((t: any) => ({ name: t.name, off: true }));
+    expect(writes.length).toBeGreaterThan(0);
+    await api.patch(`${base}/connections/${crm.id}`, { tools: writes });
+    expect(business(await read())[1]).toEqual({ name: "hubspot", connection: "crm", mode: "read" });
+    await api.patch(`${base}/connections/${crm.id}`, {
+      tools: writes.map((t: any) => ({ name: t.name, off: false })),
+    });
+    expect(business(await read())[1]).toEqual({ name: "hubspot", connection: "crm", mode: "ask" });
     const accepted = (await api.post(`${base}/drafts/${draft.id}/accept`, {})).body;
     expect(business(accepted)).toEqual(business(listed));
     const paige = (await api.get(`${base}/teammates`)).body.find((t: any) => t.name === "Paige");

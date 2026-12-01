@@ -9,12 +9,13 @@ import { consentUrl } from "../views/ConnectionsPanel.tsx";
 import { ModelsPanel } from "../views/ModelsPanel.tsx";
 import { plannerChoice, plannerOf } from "../views/TeammatesView.tsx";
 import {
-  connectorRequest,
+  addConnector,
+  askPeterAgain,
   markSetup,
-  secretNameFor,
   setupDraft,
   setupStepOf,
   stepBefore,
+  type SetupBoard,
   type SetupStep,
 } from "./setup.ts";
 import { ModelsStep, NameStep, PurposeStep, SetupFrame, TeamStep, ToolsStep } from "./SetupSteps.tsx";
@@ -117,6 +118,14 @@ export function SetupPage({
     );
   }
   const cid = companyId;
+  const board: SetupBoard = {
+    createConnection: (input) => client.createConnection(cid, input),
+    setSecret: (name, value) => client.setSecret(cid, name, value),
+    checkConnection: (id) => client.checkConnection(cid, id),
+    discoverConnection: (id) => client.discoverConnection(cid, id),
+    proposeOrg: () => client.proposeOrg(cid),
+    rejectDraft: (id) => client.rejectDraft(cid, id),
+  };
   const frame = (children: ReactNode) => (
     <SetupFrame step={step} company={company} onGo={go} onLeave={onClose}>
       {children}
@@ -162,25 +171,11 @@ export function SetupPage({
         catalog={catalog}
         features={features}
         onAddWeb={() => change(() => client.createConnection(cid, { name: "web", kind: "web" }))}
-        onAdd={(entry, form, secret) =>
-          change(async () => {
-            // The one value the board takes: under its name, write-only, before the connection names it.
-            const name = secretNameFor(entry, form);
-            if (features.oauth && name && secret.trim()) await client.setSecret(cid, name, secret);
-            const made = await client.createConnection(cid, connectorRequest(entry, form));
-            // A server that needs no sign-in is asked whether it answers and, when it does, for its tools, so
-            // the draft's grants are exact. It stays added if it does not answer: the person sees why, and
-            // Settings can ask again.
-            if (!made.oauth && made.kind === "mcp") {
-              const checked = await client.checkConnection(cid, made.id);
-              if (!checked.lastCheck?.ok)
-                throw new Error(
-                  `${entry.name} is added, but it did not answer (${checked.lastCheck?.error ?? "no reason given"}). Check it again in Settings, Connections.`,
-                );
-              await client.discoverConnection(cid, made.id);
-            }
-          })
-        }
+        onAdd={async (entry, form, secret) => {
+          const refused = await addConnector(board, entry, form, secret, features.oauth);
+          await refresh();
+          return refused;
+        }}
         onSignIn={(connection) =>
           change(async () => {
             const { url } = await client.startOAuth(cid, connection.id);
@@ -262,11 +257,7 @@ export function SetupPage({
         setAsking(true);
         setRefusal(null);
         try {
-          // A draft set aside for a new one is declined, so the Company page keeps one open draft, not two.
-          if (draft) await client.rejectDraft(cid, draft.id);
-          await client.proposeOrg(cid);
-        } catch (err) {
-          setRefusal(why(err));
+          setRefusal(await askPeterAgain(board, draft));
         } finally {
           await refresh();
           setAsking(false);

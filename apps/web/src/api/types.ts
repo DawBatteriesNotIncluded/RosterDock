@@ -602,13 +602,13 @@ export interface AuditReport {
   findings: AuditFinding[];
 }
 
-/** What Peter proposes as architect; a person accepts it. */
 /** One department's toolbox on a draft; `connection` and `mode` are null for a tool the company has not connected. */
 export interface DraftToolbox {
   department: string;
   tools: { name: string; connection: string | null; mode: "read" | "ask" | null }[];
 }
 
+/** What Peter proposes as architect; a person accepts it. */
 export interface Draft {
   id: string;
   companyId: string;

@@ -286,7 +286,7 @@ function ConnectorRow({
   useEffect(() => {
     if (added) setSecret("");
   }, [added]);
-  const problem = connectorProblem(entry, form);
+  const problem = connectorProblem(entry, form, secret);
   const secretName = secretNameFor(entry, form);
   const note = ask.address ? addressNote(form.url, features) : null;
   const act = async (fn: () => Promise<string | null>, closes: boolean) => {
@@ -324,7 +324,7 @@ function ConnectorRow({
               ) : null}
             </>
           ) : ask.blocked ? (
-            <Pill tone="muted">Not on this board yet</Pill>
+            <Pill tone="muted">{ask.where}</Pill>
           ) : open ? null : (
             <Button size="sm" aria-label={`Connect ${entry.name}`} onClick={() => setOpen(true)}>
               <Plug size={13} />
@@ -353,11 +353,7 @@ function ConnectorRow({
               />
             </Field>
           ) : null}
-          {note ? (
-            <span className="hint" style={{ color: "var(--warn-ink)" }}>
-              {note}
-            </span>
-          ) : null}
+          {note ? <span className="hint">{note}</span> : null}
           {ask.access === "token" ? (
             <div className="grid2">
               <Field
@@ -742,6 +738,8 @@ export function TeamStep({
   onFinishWithout(): void;
 }) {
   const missing = draft ? notConnected(draft) : [];
+  const one = missing.length === 1;
+  const it = one ? "it" : "them";
   const back = stepBefore("team")!;
   return (
     <div className="flex flex-col gap-4">
@@ -762,10 +760,8 @@ export function TeamStep({
             {missing.length ? (
               <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-border px-3.5 py-2.5">
                 <span className="min-w-[200px] flex-1 text-[13px] text-ink-2">
-                  {listed(missing)} {missing.length === 1 ? "is" : "are"} not connected, so nobody gets{" "}
-                  {missing.length === 1 ? "it" : "them"}. Connect {missing.length === 1 ? "it" : "them"} now
-                  and this draft grants {missing.length === 1 ? "it" : "them"}; there is no need to ask Peter
-                  again.
+                  {listed(missing)} {one ? "is" : "are"} not connected, so nobody gets {it}. Connect {it} now
+                  and this draft grants {it}; there is no need to ask Peter again.
                 </span>
                 <Button size="sm" onClick={() => onGo("tools")}>
                   <Plug size={13} />

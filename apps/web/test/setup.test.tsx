@@ -13,6 +13,8 @@ import {
   ToolsStep,
 } from "../src/setup/SetupSteps.tsx";
 import {
+  addConnector,
+  askPeterAgain,
   connectorAsk,
   connectorForm,
   connectorProblem,
@@ -29,6 +31,7 @@ import {
   setupStepOf,
   stepAfter,
   stepBefore,
+  type SetupBoard,
 } from "../src/setup/setup.ts";
 import { connectionFixtures, draftFixtures } from "./fixtures.ts";
 
@@ -146,6 +149,7 @@ describe("setting up a new company: its rules", () => {
     // A token kept under a name, at an address.
     expect(connectorAsk(entry({}), store)).toEqual({
       blocked: null,
+      where: null,
       address: true,
       access: "token",
       ownApp: false,
@@ -156,6 +160,7 @@ describe("setting up a new company: its rules", () => {
     // A program the board runs: no address, and nothing at all for one that takes no token.
     expect(connectorAsk(fetcher, store)).toEqual({
       blocked: null,
+      where: null,
       address: false,
       access: "none",
       ownApp: false,
@@ -241,6 +246,15 @@ describe("setting up a new company: its rules", () => {
     );
     expect(connectorProblem(hubspot, { ...connectorForm(hubspot), clientId: "abc123" })).toBeNull();
     expect(connectorProblem(notion, connectorForm(notion))).toBeNull();
+    // A token pasted with no name to keep it under would go nowhere.
+    expect(connectorProblem(slack, { ...connectorForm(slack), tokenName: "" }, "tok")).toBe(
+      "Give the name the token is kept under.",
+    );
+    expect(connectorProblem(slack, { ...connectorForm(slack), tokenName: "" })).toBeNull();
+    // An API described by a file is not something this board lacks: its row says where it is added.
+    expect(connectorAsk(entry({ kind: "openapi" }), store).where).toBe("In Settings");
+    expect(connectorAsk(hubspot, bare).where).toBe("Not on this board yet");
+    expect(connectorAsk(slack, store).where).toBeNull();
   });
 
   it("says what a choice of Peter's brain comes to on this board before it is saved", () => {
@@ -664,5 +678,127 @@ describe("setting up a new company: its pages", () => {
     expect(html).toContain("Next: Peter&#x27;s draft of the team.");
     expect(html).toContain("Continue setting up");
     expect(html).toContain("Dismiss");
+  });
+});
+
+/** The board as the set-up calls it for one company, recording each call in order. */
+function fakeBoard(over: Partial<SetupBoard> = {}) {
+  const calls: string[] = [];
+  const made = { ...connectionFixtures[0]!, id: "c-new", name: "slack", catalogId: "slack", oauth: null };
+  const board: SetupBoard = {
+    createConnection: async (input) => {
+      calls.push(`create ${input.name}`);
+      return made;
+    },
+    setSecret: async (name) => {
+      calls.push(`secret ${name}`);
+    },
+    checkConnection: async () => {
+      calls.push("check");
+      return made;
+    },
+    discoverConnection: async () => {
+      calls.push("discover");
+      return made;
+    },
+    proposeOrg: async () => {
+      calls.push("propose");
+      return draftFixtures[0]!;
+    },
+    rejectDraft: async (id) => {
+      calls.push(`decline ${id}`);
+      return draftFixtures[0]!;
+    },
+    ...over,
+  };
+  return { board, calls };
+}
+
+describe("setting up a new company: what it asks of the board", () => {
+  const slack = entry({});
+
+  it("adds a connector before its token, then asks whether it answers and for its tools", async () => {
+    const { board, calls } = fakeBoard();
+    expect(await addConnector(board, slack, connectorForm(slack), "tok", true)).toBeNull();
+    expect(calls).toEqual(["create slack", "secret SLACK_MCP_TOKEN", "check", "discover"]);
+  });
+
+  it("keeps no token when the board refuses the connection", async () => {
+    const { board, calls } = fakeBoard({
+      createConnection: async () => {
+        throw new Error("the board refuses this address");
+      },
+    });
+    expect(await addConnector(board, slack, connectorForm(slack), "tok", true)).toBe(
+      "the board refuses this address",
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("sets no token where the board has nowhere to keep one, or when none was pasted", async () => {
+    const bare = fakeBoard();
+    await addConnector(bare.board, slack, connectorForm(slack), "tok", false);
+    expect(bare.calls).toEqual(["create slack", "check", "discover"]);
+    const empty = fakeBoard();
+    await addConnector(empty.board, slack, connectorForm(slack), "  ", true);
+    expect(empty.calls).toEqual(["create slack", "check", "discover"]);
+  });
+
+  it("leaves a connector added when it does not answer, and says why", async () => {
+    const silent = {
+      ...connectionFixtures[0]!,
+      oauth: null,
+      lastCheck: { ...connectionFixtures[0]!.lastCheck!, ok: false, error: "SLACK_MCP_TOKEN is not set" },
+    };
+    const { board, calls } = fakeBoard({ checkConnection: async () => silent });
+    expect(await addConnector(board, slack, connectorForm(slack), "", true)).toBe(
+      "Slack is added, but it did not answer (SLACK_MCP_TOKEN is not set). Check it again in Settings, Connections.",
+    );
+    expect(calls).toEqual(["create slack"]);
+  });
+
+  it("asks a connector that signs in for nothing until the person has signed in", async () => {
+    const waiting = {
+      ...connectionFixtures[0]!,
+      authEnvName: null,
+      oauth: {
+        authorizationServer: null,
+        clientId: "abc123",
+        registered: false,
+        scopes: [],
+        clientSecretEnvName: "HUBSPOT_MCP_CLIENT_SECRET",
+        authorizedAt: null,
+      },
+    };
+    const { board, calls } = fakeBoard({
+      createConnection: async (input) => {
+        calls.push(`create ${input.name}`);
+        return waiting;
+      },
+    });
+    const form = { ...connectorForm(hubspot), clientId: "abc123" };
+    expect(await addConnector(board, hubspot, form, "app-secret", true)).toBeNull();
+    expect(calls).toEqual(["create hubspot", "secret HUBSPOT_MCP_CLIENT_SECRET"]);
+  });
+
+  it("asks Peter again without losing the draft that is open until there is a new one", async () => {
+    const open = draftFixtures[0]!;
+    const fresh = fakeBoard();
+    expect(await askPeterAgain(fresh.board, open)).toBeNull();
+    expect(fresh.calls).toEqual(["propose", `decline ${open.id}`]);
+    // The first time there is nothing to decline.
+    const first = fakeBoard();
+    expect(await askPeterAgain(first.board, null)).toBeNull();
+    expect(first.calls).toEqual(["propose"]);
+    // Peter cannot be asked: the open draft stays.
+    const failing = fakeBoard({
+      proposeOrg: async () => {
+        throw new Error("say what the company is for first, or give a brief");
+      },
+    });
+    expect(await askPeterAgain(failing.board, open)).toBe(
+      "say what the company is for first, or give a brief",
+    );
+    expect(failing.calls).toEqual([]);
   });
 });

@@ -151,7 +151,7 @@ describe("department leads", () => {
   });
 
   it("a lead's model plans from the department's members only: an outsider in the plan is refused", async () => {
-    const { owner, companyId, archy, cody, ricky, eng } = await company("dl-roster@example.com");
+    const { owner, companyId, eng } = await company("dl-roster@example.com");
     const seen: string[] = [];
     // A model that answers with whoever the test names, and records the roster it was shown.
     const naming = (handles: string[]): PeterModel => ({
@@ -218,6 +218,5 @@ describe("department leads", () => {
       )
     ).rows.map((r) => r.assignee_id);
     expect(assignees).toEqual([]);
-    void [ricky, cody, archy];
   });
 });

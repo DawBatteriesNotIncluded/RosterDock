@@ -406,6 +406,21 @@ describe("goals by model (recorded responses)", () => {
     const failed = await api.post(`${base}/goals`, { text: "And a third." });
     expect(failed.body.status).toBe("active");
     expect(failed.body.planner).toMatch(/^heuristic \(the model call failed/);
+    // Once the board has refused a plan, nothing the second try does makes a smaller one by role: the model
+    // declining, or its call failing, leaves the goal waiting with the reason the first plan was refused.
+    anthropic.queue.push("plan-invalid.json", "refusal.json");
+    const declined = await api.post(`${base}/goals`, { text: "A fourth." });
+    expect(declined.body.status).toBe("needs_you");
+    expect(declined.body.attention).toMatch(
+      /^I could not make a plan the board accepts \(task 1 names @nobody, who is not on the roster/,
+    );
+    expect(declined.body.tasks).toEqual([]);
+    expect(declined.body.planner).toBeNull();
+    anthropic.queue.push("plan-invalid.json");
+    const dropped = await api.post(`${base}/goals`, { text: "A fifth." });
+    expect(dropped.body.status).toBe("needs_you");
+    expect(dropped.body.attention).toMatch(/task 1 names @nobody, who is not on the roster/);
+    expect(dropped.body.tasks).toEqual([]);
   });
 
   it("is told whether the project has a repository, and plans no change to code without one", async () => {

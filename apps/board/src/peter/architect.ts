@@ -202,7 +202,7 @@ interface CompanyConnection {
   name: string;
   catalog_id: string | null;
   kind: string;
-  tools: { write: boolean }[];
+  tools: { write: boolean; off?: boolean }[];
 }
 
 async function snapshot(db: Queryable, companyId: string): Promise<OrgSnapshot> {
@@ -263,15 +263,18 @@ export function resolveToolbox(
       connections.find((c) => c.catalog_id === wanted) ??
       (wanted === "web" ? connections.find((c) => c.kind === "web") : undefined);
     if (!found) return { name, connection: null, mode: null };
-    const reads = found.kind === "web" || (found.tools.length > 0 && found.tools.every((t) => !t.write));
+    // What a teammate can call: a tool switched off for everyone is no tool.
+    const live = found.tools.filter((t) => !t.off);
+    const reads = found.kind === "web" || (live.length > 0 && live.every((t) => !t.write));
     return { name, connection: found.name, mode: reads ? "read" : departmentCap(writePolicy) };
   });
 }
 
+/** The connections a teammate could use now: one switched off is not one the company has. */
 async function companyConnections(db: Queryable, companyId: string): Promise<CompanyConnection[]> {
   return (
     await db.query<CompanyConnection>(
-      "SELECT name, catalog_id, kind, tools FROM connections WHERE company_id = $1 ORDER BY created_at",
+      "SELECT name, catalog_id, kind, tools FROM connections WHERE company_id = $1 AND enabled ORDER BY created_at",
       [companyId],
     )
   ).rows;

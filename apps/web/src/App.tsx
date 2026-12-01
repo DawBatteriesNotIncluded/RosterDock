@@ -33,7 +33,8 @@ import { TeammatesView } from "./views/TeammatesView.tsx";
 type ModalKind =
   | null
   // Setting up a company, in place of the pages: a new one, or (resume) the open one where it left off.
-  | { kind: "company"; resume?: boolean }
+  // `opened` tells one opening from the next, so asking again from inside a set-up starts a fresh one.
+  | { kind: "company"; resume?: boolean; opened?: number }
   | { kind: "project" }
   | { kind: "department" }
   | { kind: "task" }
@@ -717,7 +718,7 @@ export function App() {
           if (modal?.kind === "company") setModal(null);
           app.selectCompany(id);
         }}
-        onCreateCompany={() => setModal({ kind: "company" })}
+        onCreateCompany={() => setModal({ kind: "company", opened: Date.now() })}
         canCreateCompany={me.mayCreateCompany}
         onSignOut={() => {
           void client.logout().then((r) => window.location.assign(r.signOutUrl ?? "/"));
@@ -725,14 +726,19 @@ export function App() {
         onToggleTheme={app.toggleTheme}
       >
         {modal?.kind === "company" ? (
-          <SetupPage features={features} resume={modal.resume === true} onClose={() => setModal(null)} />
+          <SetupPage
+            key={`${modal.resume ? "resume" : "new"}-${modal.opened ?? 0}`}
+            features={features}
+            resume={modal.resume === true}
+            onClose={() => setModal(null)}
+          />
         ) : (
           <>
             {setupOpen && data ? (
               <SetupBanner
                 company={data.company}
                 step={setupOpen}
-                onContinue={() => setModal({ kind: "company", resume: true })}
+                onContinue={() => setModal({ kind: "company", resume: true, opened: Date.now() })}
                 onDismiss={() => {
                   markSetup(data.company.id, null);
                   setDismissed((n) => n + 1);
