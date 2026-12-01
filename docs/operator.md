@@ -78,7 +78,9 @@ open goal gets Peter's "Needs a person" note on it instead). A teammate's blocke
 handle; a name that is no teammate here (`@manager`, someone's first name) is a person. A wait on the task's
 manager, on Peter or on a teammate that no longer exists goes to a person once `ROSTERDOCK_CHASE_BLOCKED_FOR_MS`
 (10 min) has passed, and so does a wait on a teammate who has not answered that long after Peter chased them
-(he chases once). Give the task what it asks for, then **Unblock** it: its goal carries on.
+(he chases once). Give the task what it asks for, then **Unblock** it: its goal carries on. A failed run
+that only a person can fix (a missing credential, no web access) turns the goal amber the same way, once:
+until the task is blocked anew, no later pass asks the model about it or tells you again.
 
 A teammate's pull request (a merge request on GitLab) is one commit on the branch `rosterdock/task-12`,
 titled `Task 12: <the task's title>`. Its body names the round, the reviewer who approved it, the checks and

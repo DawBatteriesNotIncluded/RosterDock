@@ -390,4 +390,49 @@ describe("Peter's loop", () => {
     expect((await api.get(`${base}/goals/${goal.id}`)).body.status).toBe("needs_you");
     void companyId;
   });
+
+  it("tells a person once that a failed run needs them, and asks the model nothing more until the task fails anew", async () => {
+    const { api, base } = await seedCompany(modelBoard, "l8@example.com");
+    await team(api, base);
+    const goal = (await api.post(`${base}/goals`, { text: "Digest behind a login." })).body;
+    const task = goal.tasks[0];
+    const escalations = async () =>
+      ((await api.get(`${base}/events`)).body as { type: string }[]).filter(
+        (e) => e.type === "goal.escalated",
+      );
+    const failRun = async () => {
+      const run = await runOf(api, base, task.id);
+      const claimed = await workerClaim(modelBoard, run.id);
+      await workerComplete(modelBoard, claimed.token, run.id, { status: "failed", error: "401 from Gong" });
+    };
+    await failRun();
+    anthropic.queue.push("replan-needs-person.json");
+    const told = (await api.post(`${base}/peter/pass`, {})).body;
+    expect(told.escalated).toHaveLength(1);
+    expect(await escalations()).toHaveLength(1);
+
+    // Nobody has acted. On a live board every pass asked the model again and told the person again, in
+    // new words each time: six times in a minute. Now a pass leaves the task as it was told.
+    const asked = anthropic.requests.length;
+    for (let i = 0; i < 3; i++) {
+      const pass = (await api.post(`${base}/peter/pass`, {})).body;
+      expect(pass.escalated).toEqual([]);
+      expect(pass.replanned).toEqual([]);
+    }
+    expect(anthropic.requests).toHaveLength(asked);
+    expect(await escalations()).toHaveLength(1);
+    expect((await api.get(`${base}/goals/${goal.id}`)).body.status).toBe("needs_you");
+
+    // The person puts the task back; it fails the same way. That is a new failure: Peter looks at it again.
+    expect((await api.post(`${base}/tasks/${task.id}/move`, { status: "todo" })).status).toBe(200);
+    expect((await api.post(`${base}/peter/pass`, {})).body.started.map((s: any) => s.taskId)).toEqual([
+      task.id,
+    ]);
+    await failRun();
+    anthropic.queue.push("replan-needs-person.json");
+    const anew = (await api.post(`${base}/peter/pass`, {})).body;
+    expect(anthropic.requests).toHaveLength(asked + 1);
+    expect(anew.escalated).toHaveLength(1);
+    expect(await escalations()).toHaveLength(2);
+  });
 });

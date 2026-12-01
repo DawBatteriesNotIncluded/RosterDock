@@ -173,10 +173,17 @@ async function decideReplan(
 /** Blockers that are not a run's: waits on a dependency, a teammate, a person or an approval. */
 const NOT_RUN_BLOCKERS = BLOCKER_CODES.filter((c) => blockerKind(c) !== "run");
 
+/**
+ * Not yet told to a person: Peter's mark (last_chased_at) is older than the blocker. A task he has said needs
+ * a person is left as it is until it is blocked anew, so no pass asks the model about it again.
+ */
+const NOT_TOLD = "(t.last_chased_at IS NULL OR t.last_chased_at < t.updated_at)";
+
 async function replanFailures(deps: PeterDeps, companyId: string, out: PassResult): Promise<void> {
   // Teammate tasks blocked by a run (not waiting on a dependency, a teammate, a person or an approval), with no live run.
   const failed = await deps.db.query<TaskRow>(
     `${TASK_SELECT} WHERE t.company_id = $1 AND t.status = 'blocked' AND t.assignee_kind = 'teammate'
+       AND ${NOT_TOLD}
        AND NOT (t.blocker->>'code' = ANY($2::text[]))
        AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.status IN ('queued', 'running', 'interrupted'))
        AND EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.kind = 'task' AND r.status IN ('failed', 'blocked'))
@@ -227,6 +234,7 @@ async function replanRejections(deps: PeterDeps, companyId: string, out: PassRes
     `${TASK_SELECT.replace("SELECT t.*,", "SELECT t.*, a.title AS a_title, a.connection AS a_connection, a.tool AS a_tool, a.note AS a_note,")}
      JOIN LATERAL (SELECT * FROM approvals x WHERE x.task_id = t.id ORDER BY x.updated_at DESC LIMIT 1) a ON true
      WHERE t.company_id = $1 AND t.status = 'blocked' AND t.assignee_kind = 'teammate'
+       AND ${NOT_TOLD}
        AND t.blocker->>'code' IN ('approval_rejected', 'approval_required') AND a.status = 'rejected'
        AND NOT EXISTS (SELECT 1 FROM approvals p WHERE p.task_id = t.id AND p.status = 'pending')
        AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.status IN ('queued', 'running', 'interrupted'))
@@ -280,6 +288,14 @@ async function replanTask(
     departmentId: task.department_id,
   });
   if (decision.needsPerson) {
+    // Told once per failure, in the words of this answer: the mark keeps later passes off the task (the
+    // model words its reason anew every time, so the goal's own text never matched). A task a person
+    // unblocked while the model was answering is no longer Peter's to tell.
+    const mine = await deps.db.query(
+      `UPDATE tasks t SET last_chased_at = now() WHERE t.id = $1 AND t.status = 'blocked' AND ${NOT_TOLD}`,
+      [task.id],
+    );
+    if (!mine.rowCount) return;
     await escalateTask(
       deps,
       companyId,
