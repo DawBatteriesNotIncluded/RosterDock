@@ -1,21 +1,23 @@
 // The PM loop. One pass over a company: plan goals still waiting, start the
 // tasks whose dependencies are done, re-plan failed runs (twice, then
 // escalate), restart authors a review sent back, escalate reviews that go
-// round and round, chase teammates that keep others waiting, tell a person
-// about a wait only a person can end, rebalance load, and close goals whose
-// every task is Done, with what they cost. Runs on a timer and on the events
+// round and round, start a reviewer teammate who could not start, turn a
+// goal amber while its token cap is spent, chase teammates that keep others
+// waiting, tell a person about a wait only a person can end, rebalance load,
+// and close goals whose every task is Done, with what they cost. Runs on a timer and on the events
 // it cares about. Deterministic: the model only writes the re-plan note when
 // Peter has one. Escalation is the goal turning amber (a task outside any open
 // goal gets Peter's note instead); nothing else reaches a person. Merges and
 // live writes stay gates.
 
 import { asSentence, blockerKind, type ActorRef, type EventRecord, type EventType } from "@rosterdock/shared";
+import { usedInWindow } from "../budgets/service.js";
 import { recordPlanningUsage } from "../budgets/usage.js";
 import type { EventBus } from "../events/bus.js";
 import { HttpError } from "../http-error.js";
 import { mutate } from "../mutate.js";
 import { chasePass, DEFAULT_CHASE_OPTIONS, type ChaseOptions } from "../runs/chase.js";
-import { dispatchRun, type RunRow } from "../runs/service.js";
+import { dispatchReviewRun, dispatchRun, type RunRow } from "../runs/service.js";
 import { artifactText } from "../storage/artifacts.js";
 import { postMessage, TASK_SELECT, type TaskRow } from "../tasks/service.js";
 import { teammateNamed } from "../tasks/waiting.js";
@@ -45,6 +47,8 @@ export interface PassResult {
   started: { taskId: string; runId: string }[];
   replanned: { taskId: string; runId: string; replans: number }[];
   restarted: { taskId: string; runId: string }[];
+  /** Reviews whose reviewer teammate could not start when the review opened, started now. */
+  reviewsStarted: { taskId: string; runId: string }[];
   escalated: { goalId: string; reason: string }[];
   /** Escalated goals a person has dealt with, active again. */
   resumed: string[];
@@ -173,10 +177,22 @@ async function decideReplan(
 /** Blockers that are not a run's: waits on a dependency, a teammate, a person or an approval. */
 const NOT_RUN_BLOCKERS = BLOCKER_CODES.filter((c) => blockerKind(c) !== "run");
 
-async function replanFailures(deps: PeterDeps, companyId: string, out: PassResult): Promise<void> {
+/**
+ * Not yet told to a person: Peter's mark (last_chased_at) is older than the blocker. A task he has said needs
+ * a person is left as it is until it is blocked anew, so no pass asks the model about it again.
+ */
+const NOT_TOLD = "(t.last_chased_at IS NULL OR t.last_chased_at < t.updated_at)";
+
+async function replanFailures(
+  deps: PeterDeps,
+  companyId: string,
+  spent: Map<string, string>,
+  out: PassResult,
+): Promise<void> {
   // Teammate tasks blocked by a run (not waiting on a dependency, a teammate, a person or an approval), with no live run.
   const failed = await deps.db.query<TaskRow>(
     `${TASK_SELECT} WHERE t.company_id = $1 AND t.status = 'blocked' AND t.assignee_kind = 'teammate'
+       AND ${NOT_TOLD}
        AND NOT (t.blocker->>'code' = ANY($2::text[]))
        AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.status IN ('queued', 'running', 'interrupted'))
        AND EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.kind = 'task' AND r.status IN ('failed', 'blocked'))
@@ -186,6 +202,9 @@ async function replanFailures(deps: PeterDeps, companyId: string, out: PassResul
   );
   for (const task of failed.rows) {
     if (!task.blocker || blockerKind(task.blocker.code) !== "run") continue;
+    // No run starts in a goal whose cap is spent: a re-plan there is a model call and a re-plan spent on a
+    // note nobody runs with. The task is re-planned once the cap is raised.
+    if (task.goal_id && spent.has(task.goal_id)) continue;
     const last = (
       await deps.db.query<RunRow>(
         "SELECT * FROM runs WHERE task_id = $1 AND kind = 'task' ORDER BY created_at DESC LIMIT 1",
@@ -218,7 +237,12 @@ async function replanFailures(deps: PeterDeps, companyId: string, out: PassResul
 
 // --- 3b. Rejected proposals: the write a person said no to is re-planned ---
 
-async function replanRejections(deps: PeterDeps, companyId: string, out: PassResult): Promise<void> {
+async function replanRejections(
+  deps: PeterDeps,
+  companyId: string,
+  spent: Map<string, string>,
+  out: PassResult,
+): Promise<void> {
   // Teammate tasks blocked on a rejection (or, from before the board said so, still on the approval), with
   // nothing pending any more and the latest decision a rejection.
   const rejected = await deps.db.query<
@@ -227,6 +251,7 @@ async function replanRejections(deps: PeterDeps, companyId: string, out: PassRes
     `${TASK_SELECT.replace("SELECT t.*,", "SELECT t.*, a.title AS a_title, a.connection AS a_connection, a.tool AS a_tool, a.note AS a_note,")}
      JOIN LATERAL (SELECT * FROM approvals x WHERE x.task_id = t.id ORDER BY x.updated_at DESC LIMIT 1) a ON true
      WHERE t.company_id = $1 AND t.status = 'blocked' AND t.assignee_kind = 'teammate'
+       AND ${NOT_TOLD}
        AND t.blocker->>'code' IN ('approval_rejected', 'approval_required') AND a.status = 'rejected'
        AND NOT EXISTS (SELECT 1 FROM approvals p WHERE p.task_id = t.id AND p.status = 'pending')
        AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.status IN ('queued', 'running', 'interrupted'))
@@ -235,6 +260,7 @@ async function replanRejections(deps: PeterDeps, companyId: string, out: PassRes
     [companyId],
   );
   for (const task of rejected.rows) {
+    if (task.goal_id && spent.has(task.goal_id)) continue;
     await replanTask(deps, companyId, task, out, {
       taskNumber: task.number,
       taskTitle: task.title,
@@ -280,6 +306,14 @@ async function replanTask(
     departmentId: task.department_id,
   });
   if (decision.needsPerson) {
+    // Unblocked, or blocked anew, while the model was answering: this answer is about a failure that is no
+    // longer the task's, and the next pass looks at the task as it is by then.
+    const same = await deps.db.query(
+      `SELECT 1 FROM tasks WHERE id = $1 AND status = 'blocked'
+         AND date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $2::timestamptz)`,
+      [task.id, task.updated_at],
+    );
+    if (!same.rowCount) return;
     await escalateTask(
       deps,
       companyId,
@@ -289,6 +323,9 @@ async function replanTask(
       decision.reason || `#${task.number} needs you: ${ctx.error ?? "the run failed"}`,
       out,
     );
+    // Told once per failure: the mark keeps later passes off the task until it is blocked anew. The model
+    // words its reason afresh every time, so the goal's own text never matched and every pass told it again.
+    await deps.db.query("UPDATE tasks SET last_chased_at = now() WHERE id = $1", [task.id]);
     return;
   }
   // Record the re-plan on the task, then start the assignee again with the note in the pack.
@@ -431,6 +468,37 @@ async function tendReviews(deps: PeterDeps, companyId: string, out: PassResult):
       out.restarted.push({ taskId: r.task_id, runId: run.id });
     } catch {
       // Still cannot start: the next pass tries again; a budget blocker escalates through replanFailures once the task is blocked.
+    }
+  }
+}
+
+// --- 4a. Reviews whose reviewer never started ---------------------------------
+
+/**
+ * A reviewer teammate is started once, when the review opens or a person names them. When that start is
+ * refused (a budget spent, the engine off) nothing else starts them, and the task sat In review for good.
+ * Every pass tries again until the reviewer has had a run on this round. What became of that run is not
+ * this step's to mend: one that ran and decided nothing leaves the review to a person. So does a round a
+ * person has decided already (an approval they then vetoed): a teammate does not approve it after them.
+ */
+async function startReviews(deps: PeterDeps, companyId: string, out: PassResult): Promise<void> {
+  const waiting = await deps.db.query<{ id: string; task_id: string; round: number; reviewer_id: string }>(
+    `SELECT r.id, r.task_id, r.round, r.reviewer_id
+     FROM reviews r JOIN tasks t ON t.id = r.task_id
+     WHERE r.company_id = $1 AND r.status = 'open' AND r.reviewer_kind = 'teammate' AND t.status = 'review'
+       AND r.decided_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM runs x WHERE x.task_id = t.id AND x.kind = 'review'
+                       AND x.teammate_id = r.reviewer_id AND x.created_at >= r.opened_at)
+       AND NOT EXISTS (SELECT 1 FROM goals g WHERE g.id = t.goal_id AND g.status IN ('stopped', 'done'))
+     ORDER BY r.opened_at LIMIT 20`,
+    [companyId],
+  );
+  for (const review of waiting.rows) {
+    try {
+      const run = await dispatchReviewRun(deps.db, deps.queue, companyId, review);
+      out.reviewsStarted.push({ taskId: review.task_id, runId: run.id });
+    } catch {
+      // Still cannot start: the next pass tries again.
     }
   }
 }
@@ -633,18 +701,78 @@ async function closeGoals(deps: PeterDeps, companyId: string, out: PassResult): 
   }
 }
 
-// --- 4b. Escalated goals a person has dealt with carry on ---------------------
+// --- 4b. Goals whose own token cap is spent -----------------------------------
+
+/** How the reason starts, whatever the numbers have grown to since it was said. */
+const CAP_SPENT = "The token cap for this goal is spent";
+
+/**
+ * Open goals whose token cap is spent while tasks are still open, each with what a person is told. Dispatch
+ * refuses every run in such a goal, so nothing in it moves until a person raises the cap or stops it.
+ */
+async function spentCaps(deps: PeterDeps, companyId: string): Promise<Map<string, string>> {
+  const capped = await deps.db.query<{ id: string; tokens_limit: string }>(
+    `SELECT g.id, b.tokens_limit::text AS tokens_limit FROM goals g
+       JOIN budgets b ON b.company_id = g.company_id AND b.scope_kind = 'goal' AND b.scope_id = g.id
+     WHERE g.company_id = $1 AND g.status IN ('active', 'needs_you')
+       AND EXISTS (SELECT 1 FROM tasks t WHERE t.goal_id = g.id AND t.status NOT IN ('done', 'cancelled'))`,
+    [companyId],
+  );
+  const spent = new Map<string, string>();
+  for (const goal of capped.rows) {
+    const limit = Number(goal.tokens_limit);
+    const used = await usedInWindow(deps.db, companyId, "goal", goal.id, "goal");
+    if (used >= limit)
+      spent.set(
+        goal.id,
+        `${CAP_SPENT}: ${used.toLocaleString()} of ${limit.toLocaleString()} tokens. Nothing new starts until you raise the cap on the goal's card, or stop the goal.`,
+      );
+  }
+  return spent;
+}
+
+/**
+ * A goal still active with its cap spent turns amber, once: it was "In progress" on its card with nothing
+ * able to start. A goal already amber for something else keeps that reason until it is dealt with
+ * (resumeGoals), so two reasons never take the card from each other pass after pass.
+ */
+async function holdSpentGoals(
+  deps: PeterDeps,
+  companyId: string,
+  spent: Map<string, string>,
+  out: PassResult,
+): Promise<void> {
+  for (const [goalId, reason] of spent) {
+    const goal = await goalOf(deps, goalId);
+    if (goal?.status !== "active") continue;
+    const manager = await managerFor(deps.db, companyId, goal.department_id);
+    if (!manager) continue;
+    await escalateGoal(deps, goal, manager, reason);
+    out.escalated.push({ goalId, reason });
+  }
+}
+
+// --- 4c. Escalated goals a person has dealt with carry on ---------------------
 
 /**
  * An escalated goal starts nothing while it waits for a person. Once nothing in
  * it is still what Peter escalated (a task blocked by its runs or by a write
  * that is no longer pending, with nothing running; a review sent back past the
  * round cap with nobody working on it) and no question is open, it is active
- * again and its ready tasks start in the same pass.
+ * again and its ready tasks start in the same pass. Unless its token cap is
+ * spent: then it stays amber, saying so.
  */
-async function resumeGoals(deps: PeterDeps, companyId: string, out: PassResult): Promise<void> {
+async function resumeGoals(
+  deps: PeterDeps,
+  companyId: string,
+  spent: Map<string, string>,
+  out: PassResult,
+): Promise<void> {
   const live =
     "SELECT 1 FROM runs x WHERE x.task_id = t.id AND x.status IN ('queued', 'running', 'interrupted')";
+  // On a blocked task only its own run is the task moving: a colleague's turn (a mention) or a review run
+  // leaves it blocked, and a goal resumed on one said "In progress" over a task Peter had already told.
+  const working = `${live} AND x.kind = 'task'`;
   const rows = await deps.db.query<GoalRow>(
     `SELECT g.* FROM goals g WHERE g.company_id = $1 AND g.status = 'needs_you'
        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(g.questions, '[]'::jsonb)) q WHERE q->>'answer' IS NULL)
@@ -652,7 +780,7 @@ async function resumeGoals(deps: PeterDeps, companyId: string, out: PassResult):
        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.goal_id = g.id AND t.status = 'blocked'
          AND t.blocker->>'code' NOT IN ('dependencies_unresolved', 'waiting_on_teammate')
          AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.task_id = t.id AND a.status = 'pending')
-         AND NOT EXISTS (${live}))
+         AND NOT EXISTS (${working}))
        AND NOT EXISTS (SELECT 1 FROM reviews r JOIN tasks t ON t.id = r.task_id
          WHERE t.goal_id = g.id AND r.status = 'changes_requested' AND r.round >= $2
            AND t.status NOT IN ('done', 'doing') AND NOT EXISTS (${live}))`,
@@ -661,6 +789,15 @@ async function resumeGoals(deps: PeterDeps, companyId: string, out: PassResult):
   for (const goal of rows.rows) {
     const manager = await managerFor(deps.db, companyId, goal.department_id);
     if (!manager) continue;
+    const capSpent = spent.get(goal.id);
+    if (capSpent) {
+      // What it was amber for is dealt with; the cap is not. The card says so from now on.
+      if (!goal.attention?.startsWith(CAP_SPENT)) {
+        await escalateGoal(deps, goal, manager, capSpent);
+        out.escalated.push({ goalId: goal.id, reason: capSpent });
+      }
+      continue;
+    }
     await mutate(deps.db, companyId, { kind: "teammate", id: manager.id }, async (ctx) => {
       const resumed = await ctx.client.query(
         "UPDATE goals SET status = 'active', attention = NULL, updated_at = now() WHERE id = $1 AND status = 'needs_you'",
@@ -689,6 +826,7 @@ export async function peterPass(
     started: [],
     replanned: [],
     restarted: [],
+    reviewsStarted: [],
     escalated: [],
     resumed: [],
     chased: 0,
@@ -697,10 +835,13 @@ export async function peterPass(
   };
   if (!(await managerFor(deps.db, companyId, null))) return out;
   await planWaiting(deps, companyId, out);
-  await replanFailures(deps, companyId, out);
-  await replanRejections(deps, companyId, out);
+  const spent = await spentCaps(deps, companyId);
+  await replanFailures(deps, companyId, spent, out);
+  await replanRejections(deps, companyId, spent, out);
   await tendReviews(deps, companyId, out);
-  await resumeGoals(deps, companyId, out);
+  await startReviews(deps, companyId, out);
+  await holdSpentGoals(deps, companyId, spent, out);
+  await resumeGoals(deps, companyId, spent, out);
   await rebalance(deps, companyId, out);
   out.started = await startReadyTasks(deps, companyId, null);
   await escalateWaits(deps, companyId, out, opts.chase?.blockedForMs ?? DEFAULT_CHASE_OPTIONS.blockedForMs);
