@@ -394,7 +394,10 @@ describe("Peter's loop", () => {
   it("tells a person once that a failed run needs them, and asks the model nothing more until the task fails anew", async () => {
     const { api, base } = await seedCompany(modelBoard, "l8@example.com");
     await team(api, base);
+    // Plan by role (the company plans without a model for this one goal), then fail the run with a model on.
+    await api.patch(base, { settings: { planner: { via: "none" } } });
     const goal = (await api.post(`${base}/goals`, { text: "Digest behind a login." })).body;
+    await api.patch(base, { settings: {} });
     const task = goal.tasks[0];
     const escalations = async () =>
       ((await api.get(`${base}/events`)).body as { type: string }[]).filter(
