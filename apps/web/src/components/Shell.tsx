@@ -2,6 +2,7 @@
 import {
   Activity,
   Building2,
+  Check,
   ChevronDown,
   CircleDollarSign,
   Cog,
@@ -15,11 +16,11 @@ import {
   SunMoon,
   Users,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Company } from "../api/types.ts";
 import { cn } from "../lib/cn.ts";
 import type { View } from "../state/store.tsx";
-import { Avatar, Tip } from "./ui.tsx";
+import { Avatar, NeedsYouContext, Tip } from "./ui.tsx";
 
 export interface ShellProps {
   companies: Company[];
@@ -55,36 +56,63 @@ const STRUCTURE: { view: View; label: string; icon: ReactNode }[] = [
 
 export function Shell(props: ShellProps) {
   const [menu, setMenu] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const brandRef = useRef<HTMLButtonElement>(null);
+  // The company menu closes on a press outside it or on Escape, so it never sits over the nav after the
+  // person has moved on (a press meant for Company, Board or Reviews would land on a menu row instead).
+  useEffect(() => {
+    if (!menu) return;
+    const onDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setMenu(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setMenu(false);
+      brandRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
   const badge = (view: View) => {
     const n = view === "reviews" ? props.counts.reviews : view === "approvals" ? props.counts.approvals : 0;
     if (!n) return null;
     return <span className={cn("badge", view === "approvals" && "warn")}>{n}</span>;
   };
+  // Under 960 wide the sidebar is a rail of icons: each label is still read out, and shows as a tooltip on
+  // hover and on keyboard focus (hidden on a wide sidebar, where the label is in sight).
   const navBtn = (item: { view: View; label: string; icon: ReactNode }) => (
-    <button
-      key={item.view}
-      className={cn("nav", props.view === item.view && "active")}
-      onClick={() => {
-        setMenu(false);
-        props.onNavigate(item.view);
-      }}
-    >
-      <span className="l">
-        {item.icon}
-        <span>{item.label}</span>
-      </span>
-      {badge(item.view)}
-    </button>
+    <Tip key={item.view} text={item.label} side="right" className="rail-tip">
+      <button
+        className={cn("nav", props.view === item.view && "active")}
+        aria-current={props.view === item.view ? "page" : undefined}
+        onClick={() => {
+          setMenu(false);
+          props.onNavigate(item.view);
+        }}
+      >
+        <span className="l">
+          {item.icon}
+          <span className="nav-label">{item.label}</span>
+        </span>
+        {badge(item.view)}
+      </button>
+    </Tip>
   );
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="relative mb-3">
+        <div className="relative mb-3" ref={wrapRef}>
           <button
+            ref={brandRef}
             className={cn("brand", menu && "open")}
             onClick={() => setMenu((m) => !m)}
             aria-haspopup="menu"
             aria-expanded={menu}
+            title={props.company?.name}
           >
             <span className="brand-mark">
               <svg
@@ -101,38 +129,44 @@ export function Shell(props: ShellProps) {
                 <path d="M4 18h7" />
               </svg>
             </span>
-            <span className="flex min-w-0 grow flex-col items-start">
+            <span className="brand-text flex min-w-0 grow flex-col items-start">
               <span className="brand-name">{props.company?.name ?? "No company"}</span>
               <span className="whitespace-nowrap text-[11px] text-muted">Company · RosterDock</span>
             </span>
-            <ChevronDown size={14} className="text-muted" />
+            <ChevronDown size={14} className="brand-chev text-muted" />
           </button>
           {menu ? (
             <div className="card company-menu" role="menu">
               {props.companies.map((co) => (
                 <button
                   key={co.id}
+                  role="menuitemradio"
+                  aria-checked={co.id === props.company?.id}
                   className={cn("nav", co.id === props.company?.id && "active")}
-                  style={{ padding: "8px 10px" }}
                   onClick={() => {
                     setMenu(false);
                     props.onSelectCompany(co.id);
                   }}
                 >
-                  <span className="l">
-                    <span className="flex flex-col items-start">
+                  <span className="l w-full">
+                    <span className="flex min-w-0 grow flex-col items-start">
                       <span>{co.name}</span>
                       <span className="text-[11px] font-normal text-muted">
                         {co.role} · {co.template ?? "custom"}
                       </span>
                     </span>
+                    {co.id === props.company?.id ? (
+                      <Check size={14} className="menu-check" aria-hidden="true" />
+                    ) : (
+                      <span className="menu-check" aria-hidden="true" />
+                    )}
                   </span>
                 </button>
               ))}
               {props.canCreateCompany === false ? null : (
                 <button
-                  className="nav"
-                  style={{ padding: "8px 10px", color: "var(--accent)" }}
+                  role="menuitem"
+                  className="nav menu-action"
                   onClick={() => {
                     setMenu(false);
                     props.onCreateCompany();
@@ -148,31 +182,47 @@ export function Shell(props: ShellProps) {
           ) : null}
         </div>
         {NAV.map(navBtn)}
-        <div className="eyebrow" style={{ padding: "14px 10px 4px", fontSize: 11 }}>
-          Structure
-        </div>
+        <span className="eyebrow nav-group">
+          <span className="nav-label">Structure</span>
+        </span>
         {STRUCTURE.map(navBtn)}
         <div className="sidebar-foot">
-          <button className="theme-toggle" onClick={props.onToggleTheme}>
-            <SunMoon size={16} />
-            <span>Switch theme</span>
-          </button>
-          <div className="me">
+          <Tip text="Switch theme" side="right" className="rail-tip">
+            <button className="theme-toggle" onClick={props.onToggleTheme}>
+              <SunMoon size={16} />
+              <span className="nav-label">Switch theme</span>
+            </button>
+          </Tip>
+          {/* A row of its own like Switch theme: beside the name in a 220px sidebar, the label wrapped and
+              squeezed the name to a sliver. */}
+          <Tip text="Sign out" side="right" className="rail-tip">
+            <button className="theme-toggle" onClick={props.onSignOut}>
+              <LogOut size={16} />
+              <span className="nav-label">Sign out</span>
+            </button>
+          </Tip>
+          <div className="me" title={`${props.userName} · ${props.userRole}`}>
             <Avatar name={props.userName} you />
-            <div className="flex flex-col">
-              <span className="text-[13px] font-semibold">{props.userName}</span>
-              <span className="text-[12px] text-muted">{props.userRole}</span>
+            <div className="me-text flex min-w-0 flex-col">
+              <span className="truncate text-[13px] font-semibold" title={props.userName}>
+                {props.userName}
+              </span>
+              <span className="truncate text-[12px] text-muted">{props.userRole}</span>
             </div>
-            <Tip text="Sign out">
-              <button className="theme-toggle ml-auto" onClick={props.onSignOut} aria-label="Sign out">
-                <LogOut size={16} />
-                <span>Sign out</span>
-              </button>
-            </Tip>
           </div>
         </div>
       </aside>
-      <div className="main">{props.children}</div>
+      <div className="main">
+        {/* The topbar's Needs you chip: the count the Approvals badge shows, and never on Approvals itself. */}
+        <NeedsYouContext.Provider
+          value={{
+            count: props.view === "approvals" ? 0 : props.counts.approvals,
+            open: () => props.onNavigate("approvals"),
+          }}
+        >
+          {props.children}
+        </NeedsYouContext.Provider>
+      </div>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { plannerChoice, plannerOf } from "../views/TeammatesView.tsx";
 import {
   addConnector,
   askPeterAgain,
+  createdLine,
   leftForSignIn,
   markSetup,
   setupDraft,
@@ -274,7 +275,7 @@ export function SetupPage({
           const done = await client.acceptDraft(cid, draft.id);
           await refresh();
           app.toast(
-            `Created ${done.outcome?.departments.length ?? 0} departments and ${done.outcome?.teammates.length ?? 0} teammates. Hand Peter a goal.`,
+            `${createdLine(done.outcome?.departments.length ?? 0, done.outcome?.teammates.length ?? 0)} Hand Peter a goal.`,
           );
           finish();
         } catch (err) {

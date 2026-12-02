@@ -3,7 +3,7 @@
 // bound to a sha256 so the approved bytes are the executed bytes. Approve sends
 // them and the teammate continues; reject leaves a note, and the card says who
 // takes the task from there (Peter re-plans a teammate's). Pending cards first;
-// decided ones fade with their outcome.
+// decided ones follow under Decided, quieter, their outcome first.
 import { useState } from "react";
 // The text helpers alone, not the package's index: that carries zod and node:crypto into the bundle.
 import { asSentence } from "@rosterdock/shared/text";
@@ -104,9 +104,16 @@ export function ApprovalCard({
               {mate ? ` · ${mate.role}` : ""}
               {dept ? ` · ${dept.name}` : ""}
               {project ? ` · ${project.name}` : ""} · from{" "}
-              <button className="link" onClick={() => onOpenTask(a.taskId)}>
+              <a
+                className="link"
+                href="#"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenTask(a.taskId);
+                }}
+              >
                 #{a.taskNumber} {a.taskTitle}
-              </button>
+              </a>
               {" · "}
               {relativeTime(a.createdAt)}
             </span>
@@ -114,6 +121,21 @@ export function ApprovalCard({
         </div>
         <Pill tone={approvalTone(a.status)}>{APPROVAL_LABEL[a.status]}</Pill>
       </div>
+      {pending ? null : (
+        <span className="text-[13px] leading-[1.5] text-ink-2">
+          {a.status === "superseded"
+            ? `Replaced by a newer proposal of the same write${a.target ? ` (${a.target})` : ""} before anyone decided it. Nothing was sent; decide the newer one.`
+            : a.status === "rejected"
+              ? `${asSentence(`Rejected${a.decidedAt ? ` ${relativeTime(a.decidedAt)}` : ""}${a.note ? `: ${a.note}` : ""}`)} ${afterRejectionText(a.afterRejection)}`
+              : a.status === "failed"
+                ? asSentence(
+                    `Approved${a.note ? ` (${a.note})` : ""}, but the send failed: ${a.error ?? "no reason recorded"}`,
+                  )
+                : a.status === "executed"
+                  ? `Approved${a.note ? ` (${a.note})` : ""} and executed${a.executedAt ? ` ${relativeTime(a.executedAt)}` : ""}; ${name} continues with the answer in their pack.`
+                  : "Approved; sending."}
+        </span>
+      )}
       {a.why ? (
         <div className="why">
           <b className="font-semibold">Why:</b> {a.why}
@@ -134,37 +156,48 @@ export function ApprovalCard({
       {pending && canDecide ? (
         <div className="flex flex-col gap-2">
           {rejecting ? (
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Why not, in a sentence. Whoever takes the task next reads it."
-              style={{ minHeight: 60 }}
-            />
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[13px] font-semibold text-ink-2">
+                Why not, in a sentence. Whoever takes the task next reads it.
+              </span>
+              <textarea
+                className="input"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                style={{ minHeight: 72 }}
+              />
+            </label>
           ) : null}
           <div className="acts">
             {rejecting ? (
               <>
+                <Button disabled={busy} onClick={() => setRejecting(false)}>
+                  Back
+                </Button>
                 <Button
                   variant="danger"
+                  className="ml-auto"
                   disabled={busy}
                   onClick={() => void act(() => onReject(a.id, note.trim() || undefined))}
                 >
                   Reject with this note
                 </Button>
-                <Button disabled={busy} onClick={() => setRejecting(false)}>
-                  Back
-                </Button>
               </>
             ) : (
               <>
-                <Button variant="accent" disabled={busy} onClick={() => void act(() => onApprove(a.id))}>
+                <Button variant="primary" disabled={busy} onClick={() => void act(() => onApprove(a.id))}>
                   Approve and run
-                </Button>
-                <Button variant="danger" disabled={busy} onClick={() => setRejecting(true)}>
-                  Reject
                 </Button>
                 <Button disabled={busy} onClick={() => onOpenTask(a.taskId)}>
                   Ask a question first
+                </Button>
+                <Button
+                  variant="danger"
+                  className="ml-auto"
+                  disabled={busy}
+                  onClick={() => setRejecting(true)}
+                >
+                  Reject
                 </Button>
               </>
             )}
@@ -172,28 +205,27 @@ export function ApprovalCard({
         </div>
       ) : pending ? (
         <span className="text-[12px] text-muted">An owner or admin decides this.</span>
-      ) : (
-        <span className="text-[12px] text-muted">
-          {a.status === "superseded"
-            ? `Replaced by a newer proposal of the same write${a.target ? ` (${a.target})` : ""} before anyone decided it. Nothing was sent; decide the newer one.`
-            : a.status === "rejected"
-              ? `${asSentence(`Rejected${a.decidedAt ? ` ${relativeTime(a.decidedAt)}` : ""}${a.note ? `: ${a.note}` : ""}`)} ${afterRejectionText(a.afterRejection)}`
-              : a.status === "failed"
-                ? asSentence(
-                    `Approved${a.note ? ` (${a.note})` : ""}, but the send failed: ${a.error ?? "no reason recorded"}`,
-                  )
-                : a.status === "executed"
-                  ? `Approved${a.note ? ` (${a.note})` : ""} and executed${a.executedAt ? ` ${relativeTime(a.executedAt)}` : ""}; ${name} continues with the answer in their pack.`
-                  : "Approved; sending."}
-        </span>
-      )}
+      ) : null}
     </div>
   );
 }
 
 export function ApprovalsView(p: ApprovalsViewProps) {
   const list = sortApprovals(p.data.approvals);
-  const pending = list.filter((a) => a.status === "pending").length;
+  const waiting = list.filter((a) => a.status === "pending");
+  const decided = list.filter((a) => a.status !== "pending");
+  const pending = waiting.length;
+  const card = (a: Approval) => (
+    <ApprovalCard
+      key={a.id}
+      a={a}
+      data={p.data}
+      canDecide={p.canDecide}
+      onApprove={p.onApprove}
+      onReject={p.onReject}
+      onOpenTask={p.onOpenTask}
+    />
+  );
   return (
     <>
       <Topbar
@@ -202,25 +234,21 @@ export function ApprovalsView(p: ApprovalsViewProps) {
       />
       <div className="content">
         <div className="approvals scroll">
-          <p className="m-0 max-w-[64ch] text-[13px] leading-relaxed text-muted">
+          <p className="desc">
             Each card is the exact action a teammate wants to take, bound to a hash so the approved bytes are
             the executed bytes. Credentials are named, never shown. Reject keeps your note and sends nothing
             to the live system; the card then says who takes the task from there.
           </p>
-          {list.map((a) => (
-            <ApprovalCard
-              key={a.id}
-              a={a}
-              data={p.data}
-              canDecide={p.canDecide}
-              onApprove={p.onApprove}
-              onReject={p.onReject}
-              onOpenTask={p.onOpenTask}
-            />
-          ))}
+          {waiting.length ? <section className="rgroup">{waiting.map(card)}</section> : null}
+          {decided.length ? (
+            <section className="rgroup">
+              <span className="eyebrow">Decided</span>
+              {decided.map(card)}
+            </section>
+          ) : null}
           {list.length === 0 ? (
-            <Empty>
-              Nothing waits for you. A card appears here when a teammate proposes a write to a live system.
+            <Empty variant="section" title="Nothing waits for you.">
+              A card appears here when a teammate proposes a write to a live system.
             </Empty>
           ) : null}
         </div>

@@ -2,7 +2,7 @@
 // its providers), connections (with the secrets note and the client policies), notifications, drift,
 // templates. Peter's brain is on his page under Teammates, like every teammate's.
 // Secrets never appear here; the platform knows them by name only.
-import { Trash2 } from "lucide-react";
+import { Check, Download, Plus, Trash2, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import type {
   BudgetInput,
@@ -21,8 +21,10 @@ import type {
   StylePackInfo,
   TemplatesImportReport,
 } from "../api/types.ts";
-import { Button, Field, Pill, Tip, Topbar } from "../components/ui.tsx";
+import { BudgetPill, budgetTone, Meter } from "../components/budget.tsx";
+import { Button, CardHeader, CtaCard, Field, FormError, Pill, Tip, Topbar } from "../components/ui.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs.tsx";
+import { cn } from "../lib/cn.ts";
 import { DEFAULT_MODEL, toMinor } from "../lib/format.ts";
 import type { SettingsTab } from "../state/store.tsx";
 import { ClientPoliciesPanel } from "./ClientPoliciesPanel.tsx";
@@ -120,27 +122,35 @@ function TemplatesCard(p: {
     }
   };
   return (
-    <div className="card flex flex-col gap-3 px-[18px] py-4">
-      <div className="flex flex-col gap-0.5">
-        <span className="font-semibold">Templates</span>
-        <span className="hint">
-          The company's shape as one file: its teammates and their personas, its departments with leads and
-          members, its own teammate templates, its connections and the client policies of its projects,
-          everything by name. Import a file into any company: what is already there is left alone, what is
-          missing is created. Files carry env var names, never credential values.
-        </span>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <a className="btn" href={p.exportUrl} download>
-          Export as a file
+    <div className="card card-pad flex flex-col gap-3">
+      <CardHeader title="Templates">
+        The company's shape as one file: its teammates and their personas, its departments with leads and
+        members, its own teammate templates, its connections and the client policies of its projects,
+        everything by name. Import a file into any company: what is already there is left alone, what is
+        missing is created. Files carry env var names, never credential values.
+      </CardHeader>
+      {/* A file action, not a way somewhere: the cards carry no arrow. */}
+      <div className="cta-grid">
+        <a className="cta-card tile quiet" href={p.exportUrl} download>
+          <span className="cta-icon" aria-hidden="true">
+            <Download size={20} />
+          </span>
+          <span className="cta-text">
+            <span className="cta-title">Export as a file</span>
+          </span>
         </a>
         {p.canEdit ? (
-          <label className="btn primary">
-            {busy ? "Importing…" : "Import a file"}
+          <label className={cn("cta-card tile relative", busy && "busy")}>
+            <span className="cta-icon" aria-hidden="true">
+              <Upload size={20} />
+            </span>
+            <span className="cta-text">
+              <span className="cta-title">{busy ? "Importing…" : "Import a file"}</span>
+            </span>
             <input
               type="file"
               accept="application/json,.json"
-              style={{ display: "none" }}
+              className="sr-only"
               disabled={busy}
               onChange={(e) => void pick(e.target.files?.[0])}
             />
@@ -274,19 +284,23 @@ function DriftCard(p: {
     }
   };
   return (
-    <div className="card flex flex-col gap-3 px-[18px] py-4">
-      <div className="flex flex-col gap-0.5">
-        <span className="font-semibold">Drift</span>
-        <span className="hint">
-          A teammate is compared with their own recent history, never with a fixed number or another teammate.
-          These say how far from their usual counts as a departure worth a line in Activity. Empty takes the
-          default.
-        </span>
-      </div>
-      <div className="fields">
+    <div className="card card-pad flex flex-col gap-3">
+      <CardHeader title="Drift">
+        A teammate is compared with their own recent history, never with a fixed number or another teammate.
+        These say how far from their usual counts as a departure worth a line in Activity. Empty takes the
+        default.
+      </CardHeader>
+      <div className="setting-rows">
         {DRIFT_FIELDS.map((f) => (
-          <Field key={f.key} label={f.label} hint={f.hint}>
+          <div key={f.key} className="setting-row">
+            <div className="flex flex-col gap-0.5">
+              <label htmlFor={`drift-${f.key}`} className="setting-label">
+                {f.label}
+              </label>
+              <span className="hint max-w-[60ch]">{f.hint}</span>
+            </div>
             <input
+              id={`drift-${f.key}`}
               type="number"
               step="0.1"
               min={0}
@@ -294,17 +308,18 @@ function DriftCard(p: {
               placeholder={String(f.fallback)}
               onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
               disabled={!p.canEdit}
-              className="mono"
-              style={{ width: 200 }}
+              className="input mono text-right w-[112px]"
             />
-          </Field>
+          </div>
         ))}
-        {p.canEdit ? (
+      </div>
+      {p.canEdit ? (
+        <div className="form-foot">
           <Button variant="primary" disabled={busy || !dirty} onClick={() => void save()}>
             Save thresholds
           </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -326,8 +341,13 @@ function StyleCard(p: {
 }) {
   const [packs, setPacks] = useState<StylePackInfo[] | null>(p.initial ?? null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const fetchPacks = () => {
+    setLoadError(null);
+    p.load().then(setPacks, (e) => setLoadError((e as Error).message));
+  };
   useEffect(() => {
-    if (!p.initial) void p.load().then(setPacks);
+    if (!p.initial) fetchPacks();
   }, []);
   const set = async (pack: string, input: { enabled: boolean; level?: string }) => {
     setBusy(pack);
@@ -338,38 +358,44 @@ function StyleCard(p: {
     }
   };
   return (
-    <div className="card flex flex-col gap-3 px-[18px] py-4">
-      <div className="flex flex-col gap-0.5">
-        <span className="font-semibold">House style</span>
-        <span className="hint">
-          Other people's published rules for how AI writes, switched on for every teammate here. Each is
-          pinned to one version of its file and used only if it is exactly that file. RosterDock's own rules
-          (tools, approvals, outputs, secrets, reviews) always come first.
-        </span>
-      </div>
-      {packs === null ? <span className="hint">Loading…</span> : null}
+    <div className="card card-pad flex flex-col gap-3">
+      <CardHeader title="House style">
+        Other people's published rules for how AI writes, switched on for every teammate here. Each is pinned
+        to one version of its file and used only if it is exactly that file. RosterDock's own rules (tools,
+        approvals, outputs, secrets, reviews) always come first.
+      </CardHeader>
+      {packs === null && !loadError ? <span className="hint">Loading…</span> : null}
+      {loadError ? (
+        <div className="form-foot plain">
+          <FormError>Could not load the house styles.</FormError>
+          <Button onClick={fetchPacks}>Try again</Button>
+        </div>
+      ) : null}
       {(packs ?? []).map((s) => (
-        <div key={s.id} className="flex flex-col gap-1.5 border-t border-[var(--border-soft)] pt-3">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold">{s.label}</span>
-            <Pill tone="muted">{s.enabled ? "On" : "Off"}</Pill>
-          </div>
-          <span>{s.what}</span>
-          <span className="hint">
-            {s.applies === "replies"
-              ? "Applies to what teammates say: messages, handovers and review comments. Delivered files and code are written normally."
-              : "Applies to the code teammates write."}
-          </span>
-          <span className="hint">
-            {styleSource(s)}{" "}
-            <a className="text-accent" href={s.source.home} target="_blank" rel="noreferrer">
-              About it
-            </a>
-          </span>
-          {p.canEdit ? (
+        <div key={s.id} className="pack-row">
+          <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex items-center gap-2">
+              <span className="item-title">{s.label}</span>
+              <Pill tone={s.enabled ? "neutral" : "muted"}>{s.enabled ? "On" : "Off"}</Pill>
+            </div>
+            <span className="desc">{s.what}</span>
+            <span className="hint">
+              {s.applies === "replies"
+                ? "Applies to what teammates say: messages, handovers and review comments. Delivered files and code are written normally."
+                : "Applies to the code teammates write."}
+            </span>
+            <span className="hint">
+              {styleSource(s)}{" "}
+              <a className="link" href={s.source.home} target="_blank" rel="noreferrer">
+                About it
+              </a>
+            </span>
+          </div>
+          {p.canEdit ? (
+            <div className="flex items-center gap-2 self-start">
               {s.levels ? (
                 <select
+                  className="select"
                   aria-label={`${s.label} level`}
                   value={s.level ?? s.levels[0]}
                   disabled={busy !== null}
@@ -383,7 +409,6 @@ function StyleCard(p: {
                 </select>
               ) : null}
               <Button
-                {...(s.enabled ? {} : { variant: "primary" as const })}
                 disabled={busy !== null}
                 onClick={() =>
                   void set(s.id, { enabled: !s.enabled, ...(s.level ? { level: s.level } : {}) })
@@ -421,18 +446,15 @@ function NotificationsCard(p: {
     }
   };
   return (
-    <div className="card flex flex-col gap-3 px-[18px] py-4">
-      <div className="flex flex-col gap-0.5">
-        <span className="font-semibold">Notifications</span>
-        <span className="hint">
-          Everything that needs you (a proposed write, a goal that turned amber, a pull request to merge) is
-          posted to a webhook as one sentence (a Slack incoming webhook works as is) and, when set, sent by
-          email. Name the env vars that hold this company's webhook URL and SMTP URL (its secrets under
-          Connections, or names the board shares), or leave them empty for the board's defaults. The SMTP URL
-          carries its own credentials.
-        </span>
-      </div>
-      <div className="fields">
+    <div className="card card-pad flex flex-col gap-3">
+      <CardHeader title="Notifications">
+        Everything that needs you (a proposed write, a goal that turned amber, a pull request to merge) is
+        posted to a webhook as one sentence (a Slack incoming webhook works as is) and, when set, sent by
+        email. Name the env vars that hold this company's webhook URL and SMTP URL (its secrets under
+        Connections, or names the board shares), or leave them empty for the board's defaults. The SMTP URL
+        carries its own credentials.
+      </CardHeader>
+      <div className="form-grid cols-2">
         <Field label="Webhook env var NAME" hint="A name, never the URL">
           <input
             value={form.webhookEnvName}
@@ -440,7 +462,6 @@ function NotificationsCard(p: {
             placeholder="GTM_SLACK_WEBHOOK"
             className="mono"
             disabled={!p.canEdit}
-            style={{ width: 220 }}
           />
         </Field>
         <Field label="SMTP URL env var NAME" hint="smtp:// or smtps://, by name">
@@ -450,17 +471,10 @@ function NotificationsCard(p: {
             placeholder="GTM_SMTP_URL"
             className="mono"
             disabled={!p.canEdit}
-            style={{ width: 200 }}
           />
         </Field>
-        <Field label="Email to" hint="Comma-separated">
-          <input
-            value={form.to}
-            onChange={set("to")}
-            placeholder="ops@example.com"
-            disabled={!p.canEdit}
-            style={{ width: 220 }}
-          />
+        <Field label="Email to" hint="Comma-separated" className="span-all">
+          <input value={form.to} onChange={set("to")} placeholder="ops@example.com" disabled={!p.canEdit} />
         </Field>
         <Field label="Email from" hint="Optional">
           <input
@@ -468,39 +482,41 @@ function NotificationsCard(p: {
             onChange={set("from")}
             placeholder="rosterdock@example.com"
             disabled={!p.canEdit}
-            style={{ width: 180 }}
           />
         </Field>
-        {p.canEdit ? (
-          <>
-            <Button
-              variant="primary"
-              disabled={busy || !dirty}
-              onClick={() => void act(() => p.onSave(notifyFromForm(form)))}
-            >
-              Save
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={() =>
-                void act(async () => {
-                  const r = await p.onTest();
-                  setResult(
-                    r.sent
-                      ? `Sent through ${r.target}.`
-                      : `Not sent: ${r.error ?? "unknown"}${r.target ? ` (${r.target})` : ""}.`,
-                  );
-                })
-              }
-            >
-              Send a test
-            </Button>
-          </>
-        ) : null}
       </div>
-      {result ? (
-        <div>
-          <Pill tone={result.startsWith("Sent") ? "ok" : "bad"}>{result}</Pill>
+      {p.canEdit ? (
+        <div className="form-foot">
+          <Button
+            variant="primary"
+            disabled={busy || !dirty}
+            onClick={() => void act(() => p.onSave(notifyFromForm(form)))}
+          >
+            Save
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() =>
+              void act(async () => {
+                const r = await p.onTest();
+                setResult(
+                  r.sent
+                    ? `Sent through ${r.target}.`
+                    : `Not sent: ${r.error ?? "unknown"}${r.target ? ` (${r.target})` : ""}.`,
+                );
+              })
+            }
+          >
+            Send a test
+          </Button>
+          {result?.startsWith("Sent") ? (
+            <span role="status" className="form-result">
+              <Check size={14} aria-hidden="true" />
+              {result}
+            </span>
+          ) : result ? (
+            <FormError>{result}</FormError>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -595,88 +611,94 @@ function PriceForm({
     }
   };
   return (
-    <form className="fields" onSubmit={submit}>
-      <Field label={kind === "api" ? "Model" : "Model or engine"}>
-        <input
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          placeholder={kind === "api" ? DEFAULT_MODEL : "claude_code"}
-          style={{ width: 180 }}
-        />
-      </Field>
-      <Field label="Billing">
-        <select value={kind} onChange={(e) => setKind(e.target.value as "api" | "seat")}>
-          <option value="api">API · per 1M tokens</option>
-          <option value="seat">Seat · per month</option>
-        </select>
-      </Field>
+    <form className="form-group" onSubmit={submit}>
+      <span className="form-subhead">Add a price</span>
+      <div className="form-grid">
+        <Field label={kind === "api" ? "Model" : "Model or engine"} className="span-2">
+          <input
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            placeholder={kind === "api" ? DEFAULT_MODEL : "claude_code"}
+          />
+        </Field>
+        <Field label="Billing" className="span-2">
+          <select value={kind} onChange={(e) => setKind(e.target.value as "api" | "seat")}>
+            <option value="api">API · per 1M tokens</option>
+            <option value="seat">Seat · per month</option>
+          </select>
+        </Field>
+        {theirs === null ? (
+          <Field label="Currency">
+            <input
+              aria-label="Currency"
+              className="mono"
+              value={typed}
+              maxLength={3}
+              onChange={(e) => setTyped(e.target.value.toUpperCase())}
+            />
+          </Field>
+        ) : null}
+        {kind === "api" ? (
+          <>
+            {/* The four prices start a row of their own, so they read as one set. */}
+            <Field label={`Input (${currency})`} className="col-start-1">
+              <input
+                className="mono text-right"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="2.40"
+              />
+            </Field>
+            <Field label="Output">
+              <input
+                className="mono text-right"
+                value={output}
+                onChange={(e) => setOutput(e.target.value)}
+                placeholder="12.00"
+              />
+            </Field>
+            <Field label="Cache read">
+              <input
+                className="mono text-right"
+                value={cacheRead}
+                onChange={(e) => setCacheRead(e.target.value)}
+                placeholder="0.24"
+              />
+            </Field>
+            <Field label="Cache write">
+              <input
+                className="mono text-right"
+                value={cacheWrite}
+                onChange={(e) => setCacheWrite(e.target.value)}
+                placeholder="3.00"
+              />
+            </Field>
+          </>
+        ) : (
+          <Field label={`Per seat per month (${currency})`} className="span-2">
+            <input
+              className="mono text-right"
+              value={seat}
+              onChange={(e) => setSeat(e.target.value)}
+              placeholder="200"
+            />
+          </Field>
+        )}
+      </div>
       {theirs === null ? (
-        <Field
-          label="Currency"
-          hint="The first price sets the company's one currency. Anthropic's list prices are in USD."
-        >
-          <input
-            aria-label="Currency"
-            className="mono"
-            value={typed}
-            maxLength={3}
-            onChange={(e) => setTyped(e.target.value.toUpperCase())}
-            style={{ width: 60 }}
-          />
-        </Field>
+        <span className="hint max-w-[72ch]">
+          The first price sets the company's one currency. Anthropic's list prices are in USD.
+        </span>
       ) : null}
-      {kind === "api" ? (
-        <>
-          <Field label={`Input (${currency})`}>
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="2.40"
-              style={{ width: 90 }}
-            />
-          </Field>
-          <Field label="Output">
-            <input
-              value={output}
-              onChange={(e) => setOutput(e.target.value)}
-              placeholder="12.00"
-              style={{ width: 90 }}
-            />
-          </Field>
-          <Field label="Cache read">
-            <input
-              value={cacheRead}
-              onChange={(e) => setCacheRead(e.target.value)}
-              placeholder="0.24"
-              style={{ width: 90 }}
-            />
-          </Field>
-          <Field label="Cache write">
-            <input
-              value={cacheWrite}
-              onChange={(e) => setCacheWrite(e.target.value)}
-              placeholder="3.00"
-              style={{ width: 90 }}
-            />
-          </Field>
-        </>
-      ) : (
-        <Field label={`Per seat per month (${currency})`}>
-          <input
-            value={seat}
-            onChange={(e) => setSeat(e.target.value)}
-            placeholder="200"
-            style={{ width: 120 }}
-          />
-        </Field>
-      )}
-      <Button
-        type="submit"
-        variant="primary"
-        disabled={busy || !model.trim() || !/^[A-Z]{3}$/.test(currency)}
-      >
-        Save price
-      </Button>
+      <div className="form-foot plain">
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={busy || !model.trim() || !/^[A-Z]{3}$/.test(currency)}
+        >
+          Save price
+        </Button>
+      </div>
     </form>
   );
 }
@@ -721,51 +743,56 @@ function BudgetForm({
     }
   };
   return (
-    <form className="fields" onSubmit={submit}>
-      <Field label="Scope">
-        <select
-          value={kind}
-          onChange={(e) => {
-            setKind(e.target.value as BudgetScopeKind);
-            setScopeId("");
-          }}
-        >
-          {(Object.keys(SCOPE_LABEL) as BudgetScopeKind[]).map((k) => (
-            <option key={k} value={k}>
-              {SCOPE_LABEL[k]}
-            </option>
-          ))}
-        </select>
-      </Field>
-      {kind !== "company" ? (
-        <Field label={SCOPE_LABEL[kind]}>
-          <select value={chosen} onChange={(e) => setScopeId(e.target.value)}>
-            {options.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
+    <form className="form-group" onSubmit={submit}>
+      <span className="form-subhead">Set a budget</span>
+      <div className="form-grid">
+        <Field label="Scope" className="span-2">
+          <select
+            value={kind}
+            onChange={(e) => {
+              setKind(e.target.value as BudgetScopeKind);
+              setScopeId("");
+            }}
+          >
+            {(Object.keys(SCOPE_LABEL) as BudgetScopeKind[]).map((k) => (
+              <option key={k} value={k}>
+                {SCOPE_LABEL[k]}
               </option>
             ))}
           </select>
         </Field>
-      ) : null}
-      <Field label="Tokens">
-        <input
-          value={limit}
-          onChange={(e) => setLimit(e.target.value)}
-          placeholder="3000000"
-          style={{ width: 130 }}
-        />
-      </Field>
-      <Field label="Per">
-        <select value={window} onChange={(e) => setWindow(e.target.value as BudgetWindow)}>
-          <option value="day">Day</option>
-          <option value="week">Week</option>
-          <option value="month">Month</option>
-        </select>
-      </Field>
-      <Button type="submit" variant="primary" disabled={busy || !chosen || tokens <= 0}>
-        Set budget
-      </Button>
+        {kind !== "company" ? (
+          <Field label={SCOPE_LABEL[kind]} className="span-2">
+            <select value={chosen} onChange={(e) => setScopeId(e.target.value)}>
+              {options.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+        <Field label="Tokens" className="span-2">
+          <input
+            className="mono text-right"
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+            placeholder="3000000"
+          />
+        </Field>
+        <Field label="Per">
+          <select value={window} onChange={(e) => setWindow(e.target.value as BudgetWindow)}>
+            <option value="day">Day</option>
+            <option value="week">Week</option>
+            <option value="month">Month</option>
+          </select>
+        </Field>
+      </div>
+      <div className="form-foot plain">
+        <Button type="submit" variant="primary" disabled={busy || !chosen || tokens <= 0}>
+          Set budget
+        </Button>
+      </div>
     </form>
   );
 }
@@ -787,6 +814,9 @@ function PricesTab(p: SettingsViewProps) {
   const [budgets, setBudgets] = useState<Budget[]>(p.initialBudgets ?? []);
   const [error, setError] = useState<string | null>(null);
   const [filled, setFilled] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Until the first load lands, the cards say so rather than claim there are no prices or budgets.
+  const [loaded, setLoaded] = useState(Boolean(p.initialPrices && p.initialBudgets));
   const latestSeq = p.data.events[0]?.seq ?? 0;
   const reload = async () => {
     try {
@@ -796,6 +826,8 @@ function PricesTab(p: SettingsViewProps) {
       setError(null);
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setLoaded(true);
     }
   };
   // A new event (a run finished, a price changed elsewhere) refreshes what a budget has used.
@@ -817,129 +849,190 @@ function PricesTab(p: SettingsViewProps) {
       return false;
     }
   };
-  const columns = p.canEdit ? 7 : 6;
+  const fill = async () => {
+    setBusy(true);
+    await wrap(async () => setFilled(listPricesLine(await p.fillListPrices())))();
+    setBusy(false);
+  };
+  const fillHint =
+    "Prices every Claude model the company uses and has not priced, in USD, unless the company prices in another currency. Prices you set stay.";
+  const subscriptionHint = (
+    <span className="hint max-w-[72ch]">
+      List prices are what the same tokens cost on the Anthropic API. On a subscription (the CLI's sign-in),
+      the plan is what you pay: add a seat price for claude_code to see that instead.
+    </span>
+  );
+  const filledLine = filled ? (
+    <span role="status" className="form-result">
+      <Check size={14} aria-hidden="true" />
+      {filled}
+    </span>
+  ) : null;
   return (
     <>
-      {error ? <Pill tone="bad">{error}</Pill> : null}
+      {error ? <FormError>{error}</FormError> : null}
 
-      <div className="card flex flex-col gap-3 px-[18px] py-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="font-semibold">Model prices</span>
-          <span className="hint">
-            Per million tokens for API billing, or per seat per month for subscription engines. A seat row is
-            keyed by the model, or by the engine (claude_code, codex) for every teammate on it. Costs on the
-            Costs page use these; nothing here touches how teammates run. These are the board's own models'; a
-            provider's prices are on its card under Models.
-          </span>
-        </div>
-        {p.canEdit ? (
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
-              <Button onClick={wrap(async () => setFilled(listPricesLine(await p.fillListPrices())))}>
+      <div className="card card-pad flex flex-col gap-3">
+        <CardHeader
+          title="Model prices"
+          actions={
+            p.canEdit && loaded && ownPrices.length > 0 ? (
+              <Button disabled={busy} onClick={() => void fill()}>
                 Add list prices
               </Button>
-              <span className="hint">
-                Prices every Claude model the company uses and has not priced, in USD, unless the company
-                prices in another currency. Prices you set stay.
-              </span>
+            ) : null
+          }
+        >
+          Per million tokens for API billing, or per seat per month for subscription engines. A seat row is
+          keyed by the model, or by the engine (claude_code, codex) for every teammate on it. Costs on the
+          Costs page use these; nothing here touches how teammates run. These are the board's own models'; a
+          provider's prices are on its card under Models.
+        </CardHeader>
+        {!loaded ? (
+          <span className="hint">Loading…</span>
+        ) : ownPrices.length === 0 ? (
+          <>
+            <p className="desc">No prices yet. Runs count tokens either way; money needs a price.</p>
+            {p.canEdit ? (
+              <>
+                <CtaCard
+                  layout="row"
+                  icon={<Plus size={20} />}
+                  title="Add list prices"
+                  description={fillHint}
+                  disabled={busy}
+                  onClick={() => void fill()}
+                />
+                {subscriptionHint}
+                {filledLine}
+              </>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {p.canEdit ? (
+              <div className="flex flex-col gap-1">
+                <span className="hint max-w-[72ch]">{fillHint}</span>
+                {subscriptionHint}
+                {filledLine}
+              </div>
+            ) : null}
+            {/* 4px of room each side, so the focus ring of the last column's button is not cut off. */}
+            <div className="-mx-1 overflow-x-auto px-1">
+              <table className="costs">
+                <thead>
+                  <tr>
+                    <th className="whitespace-nowrap">Model or engine</th>
+                    <th className="text-right">Input</th>
+                    <th className="text-right">Output</th>
+                    <th className="text-right whitespace-nowrap">Cache read</th>
+                    <th className="text-right whitespace-nowrap">Cache write</th>
+                    <th className="text-right whitespace-nowrap">Seat / month</th>
+                    {p.canEdit ? <th /> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {ownPrices.map((pr) => (
+                    <tr key={pr.id}>
+                      <td className="font-semibold">{pr.model}</td>
+                      <td className="mono text-right">{money(pr.inputPerMillion, pr.currency)}</td>
+                      <td className="mono text-right">{money(pr.outputPerMillion, pr.currency)}</td>
+                      <td className="mono text-right">{money(pr.cacheReadPerMillion, pr.currency)}</td>
+                      <td className="mono text-right">{money(pr.cacheWritePerMillion, pr.currency)}</td>
+                      <td className="mono text-right">{money(pr.seatPriceMonth, pr.currency)}</td>
+                      {p.canEdit ? (
+                        <td className="text-right">
+                          <Tip text="Remove price">
+                            <Button
+                              size="sm"
+                              aria-label="Remove price"
+                              onClick={wrap(() => p.deletePrice(pr.id))}
+                            >
+                              <Trash2 size={14} />
+                            </Button>
+                          </Tip>
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            <span className="hint">
-              List prices are what the same tokens cost on the Anthropic API. On a subscription (the CLI's
-              sign-in), the plan is what you pay: add a seat price for claude_code to see that instead.
-            </span>
-            {filled ? <span>{filled}</span> : null}
-          </div>
-        ) : null}
-        <div className="overflow-x-auto">
+          </>
+        )}
+        {p.canEdit ? <PriceForm currency={currency} onSave={(i) => wrap(() => p.savePrice(i))()} /> : null}
+      </div>
+
+      <div className="card card-pad flex flex-col gap-3">
+        <CardHeader title="Budgets">
+          Token budgets per scope and window. Activity gets an alert at 80% and 100%; a run that would start
+          over a spent budget waits on the board instead. A goal's own cap, set by Peter, shows here too.
+        </CardHeader>
+        {!loaded ? (
+          <span className="hint">Loading…</span>
+        ) : (
           <table className="costs">
-            <thead>
-              <tr>
-                <th className="whitespace-nowrap">Model or engine</th>
-                <th className="text-right">Input</th>
-                <th className="text-right">Output</th>
-                <th className="text-right whitespace-nowrap">Cache read</th>
-                <th className="text-right whitespace-nowrap">Cache write</th>
-                <th className="text-right whitespace-nowrap">Seat / month</th>
-                {p.canEdit ? <th /> : null}
-              </tr>
-            </thead>
-            <tbody>
-              {ownPrices.map((pr) => (
-                <tr key={pr.id}>
-                  <td className="font-semibold">{pr.model}</td>
-                  <td className="mono text-right">{money(pr.inputPerMillion, pr.currency)}</td>
-                  <td className="mono text-right">{money(pr.outputPerMillion, pr.currency)}</td>
-                  <td className="mono text-right">{money(pr.cacheReadPerMillion, pr.currency)}</td>
-                  <td className="mono text-right">{money(pr.cacheWritePerMillion, pr.currency)}</td>
-                  <td className="mono text-right">{money(pr.seatPriceMonth, pr.currency)}</td>
-                  {p.canEdit ? (
-                    <td className="text-right">
-                      <Tip text="Remove price">
-                        <Button
-                          size="sm"
-                          aria-label="Remove price"
-                          onClick={wrap(() => p.deletePrice(pr.id))}
-                        >
-                          <Trash2 size={14} />
-                        </Button>
-                      </Tip>
-                    </td>
-                  ) : null}
-                </tr>
-              ))}
-              {ownPrices.length === 0 ? (
+            {budgets.length > 0 ? (
+              <thead>
                 <tr>
-                  <td className="hint" colSpan={columns}>
-                    No prices yet. Runs count tokens either way; money needs a price.
+                  <th>Scope</th>
+                  <th className="text-right">Tokens</th>
+                  <th className="text-right">Used</th>
+                  {p.canEdit ? <th /> : null}
+                </tr>
+              </thead>
+            ) : null}
+            <tbody>
+              {budgets.map((b) => {
+                const name = scopeName(p.data, b);
+                return (
+                  <tr key={b.id}>
+                    {/* The name takes the room the other columns leave, and is cut short first. */}
+                    <td className="w-full max-w-0">
+                      <div
+                        className="max-w-[44ch] truncate"
+                        title={`${name} · ${LISTED_SCOPE_LABEL[b.scopeKind]}`}
+                      >
+                        <span className="item-title">{name}</span>
+                        <span className="hint"> · {LISTED_SCOPE_LABEL[b.scopeKind]}</span>
+                      </div>
+                    </td>
+                    <td className="mono text-right whitespace-nowrap">{budgetLine(b)}</td>
+                    <td className="text-right whitespace-nowrap">
+                      <span className="inline-flex items-center gap-2">
+                        <Meter percent={b.percent} tone={budgetTone(b.percent)} width={96} />
+                        <span className="mono text-ink-2">{b.percent}%</span>
+                        <BudgetPill percent={b.percent} />
+                      </span>
+                    </td>
+                    {p.canEdit ? (
+                      <td className="text-right">
+                        <Tip text="Remove budget">
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            className="icon"
+                            aria-label="Remove budget"
+                            onClick={wrap(() => p.deleteBudget(b.id))}
+                          >
+                            <Trash2 size={14} />
+                          </Button>
+                        </Tip>
+                      </td>
+                    ) : null}
+                  </tr>
+                );
+              })}
+              {budgets.length === 0 ? (
+                <tr>
+                  <td className="hint" colSpan={p.canEdit ? 4 : 3}>
+                    No budgets yet.
                   </td>
                 </tr>
               ) : null}
             </tbody>
           </table>
-        </div>
-        {p.canEdit ? <PriceForm currency={currency} onSave={(i) => wrap(() => p.savePrice(i))()} /> : null}
-      </div>
-
-      <div className="card flex flex-col gap-3 px-[18px] py-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="font-semibold">Budgets</span>
-          <span className="hint">
-            Token budgets per scope and window. Activity gets an alert at 80% and 100%; a run that would start
-            over a spent budget waits on the board instead. A goal's own cap, set by Peter, shows here too.
-          </span>
-        </div>
-        <table className="costs">
-          <tbody>
-            {budgets.map((b) => (
-              <tr key={b.id}>
-                <td>
-                  <span className="font-semibold">{scopeName(p.data, b)}</span>
-                  <span className="hint"> · {LISTED_SCOPE_LABEL[b.scopeKind]}</span>
-                </td>
-                <td className="mono text-right whitespace-nowrap">{budgetLine(b)}</td>
-                <td className="text-right">
-                  <Pill tone={b.percent >= 100 ? "bad" : b.percent >= 80 ? "warn" : "ok"}>{b.percent}%</Pill>
-                </td>
-                {p.canEdit ? (
-                  <td className="text-right">
-                    <Tip text="Remove budget">
-                      <Button size="sm" aria-label="Remove budget" onClick={wrap(() => p.deleteBudget(b.id))}>
-                        <Trash2 size={14} />
-                      </Button>
-                    </Tip>
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-            {budgets.length === 0 ? (
-              <tr>
-                <td className="hint" colSpan={p.canEdit ? 4 : 3}>
-                  No budgets yet.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+        )}
         {p.canEdit ? <BudgetForm data={p.data} onSave={(i) => wrap(() => p.saveBudget(i))()} /> : null}
       </div>
     </>
@@ -947,6 +1040,7 @@ function PricesTab(p: SettingsViewProps) {
 }
 
 export function SettingsView(p: SettingsViewProps) {
+  // Every tab reads in one column: cards of settings, not a dashboard to spread across the window.
   return (
     <>
       <Topbar title="Settings" subtitle={p.data.company.name} />
@@ -960,7 +1054,7 @@ export function SettingsView(p: SettingsViewProps) {
         </TabsList>
         <TabsContent value={p.tab}>
           <div className="content">
-            <div className="company scroll" style={{ gap: 16 }}>
+            <div className="company scroll settings-page" style={{ gap: 16 }}>
               {p.tab === "prices" ? <PricesTab {...p} /> : null}
               {p.tab === "models" ? <ModelsPanel {...p.models} data={p.data} canEdit={p.canEdit} /> : null}
               {p.tab === "style" ? (

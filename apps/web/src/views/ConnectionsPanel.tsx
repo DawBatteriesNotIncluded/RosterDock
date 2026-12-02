@@ -6,7 +6,18 @@
 // authorise by OAuth, when the board has a secret store, and its tokens live
 // there. The web connection is the board's own fetch: added here once, with
 // the company's list of web domains on its card.
-import { Activity, KeyRound, Plug, Power, PowerOff, RefreshCw, Trash2 } from "lucide-react";
+import {
+  Activity,
+  ChevronDown,
+  ChevronRight,
+  Hand,
+  KeyRound,
+  Plug,
+  Power,
+  PowerOff,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import type { CreateConnectionInput, CreateOpenApiConnectionInput } from "@rosterdock/shared";
 import {
@@ -24,7 +35,8 @@ import type {
   Features,
   OpenApiScan,
 } from "../api/types.ts";
-import { Button, Field, Pill, Tip } from "../components/ui.tsx";
+import { Button, CardHeader, Empty, Field, FormError, Pill, Segs, Tip } from "../components/ui.tsx";
+import { cn } from "../lib/cn.ts";
 import { relativeTime } from "../lib/format.ts";
 import { DomainsField, domainsPhrase, parseDomains, webDomainsOf } from "./WebDomains.tsx";
 
@@ -352,140 +364,145 @@ function AddMcpForm({
     }
   };
   return (
-    <form className="fields" onSubmit={submit}>
-      <Field label="From the catalog">
-        <select value={catalogId} onChange={(e) => pick(e.target.value)}>
-          <option value="">By URL or command…</option>
-          {catalog.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.name} · {e.category}
-              {e.transport === "stdio" && stdioCommands
-                ? !stdioCommands.length
-                  ? " · this board runs no commands"
-                  : stdioListed(stdioCommands, e.commandExample ?? "")
-                    ? " · runs on this board"
-                    : " · its command must be one the operator allows"
-                : e.transport === "http" &&
-                    privateDestinations &&
-                    privateFlag(e.urlExample ?? "", privateDestinations)
-                  ? " · usually on a private address, which the operator must allow"
-                  : ""}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Name" hint="Lowercase, no spaces; toolboxes use it: hubspot, slack">
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="hubspot"
-          style={{ width: 120 }}
-        />
-      </Field>
-      <Field label="Transport">
-        <select value={transport} onChange={(e) => setTransport(e.target.value as "http" | "stdio")}>
-          <option value="http">MCP over HTTP</option>
-          <option value="stdio">MCP over stdio</option>
-        </select>
-      </Field>
-      {transport === "http" ? (
-        <Field label="URL">
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://…/mcp"
-            style={{ width: 240 }}
-          />
-        </Field>
-      ) : (
-        <Field label="Command" hint="Runs inside the board: one of the lines the operator allows">
-          <input
-            value={command}
-            onChange={(e) => setCommand(e.target.value)}
-            placeholder="npx -y some-mcp-server"
-            list="stdio-commands"
-            style={{ width: 240 }}
-          />
-          <datalist id="stdio-commands">
-            {(stdioCommands ?? []).map((line) => (
-              <option key={line} value={line.replace(/\s\*$/, " ")} />
+    <form className="flex flex-col gap-4" onSubmit={submit}>
+      <div className="fields">
+        <Field label="From the catalog" className="catalog-field">
+          <select value={catalogId} onChange={(e) => pick(e.target.value)}>
+            <option value="">By URL or command…</option>
+            {catalog.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name} · {e.category}
+                {e.transport === "stdio" && stdioCommands
+                  ? !stdioCommands.length
+                    ? " · this board runs no commands"
+                    : stdioListed(stdioCommands, e.commandExample ?? "")
+                      ? " · runs on this board"
+                      : " · its command must be one the operator allows"
+                  : e.transport === "http" &&
+                      privateDestinations &&
+                      privateFlag(e.urlExample ?? "", privateDestinations)
+                    ? " · usually on a private address, which the operator must allow"
+                    : ""}
+              </option>
             ))}
-          </datalist>
-        </Field>
-      )}
-      {privateNote ? (
-        <PrivateHint flag={privateNote} listed={privateDestinations ?? []} own={ownPrivateDestinations} />
-      ) : null}
-      {stdioRefused ? (
-        <span className="hint" style={{ color: "var(--warn-ink)" }}>
-          {stdioCommands?.length
-            ? `This board runs only these commands for connections: ${stdioCommands.join(" · ")} (a final * takes any further arguments).`
-            : "This board runs no commands for connections."}{" "}
-          A stdio server runs inside the board, so the operator lists each command line it may run
-          (board.stdioCommands on the chart, or ROSTERDOCK_STDIO_COMMANDS).
-        </span>
-      ) : null}
-      {oauthOffered && transport === "http" ? (
-        <Field label="Authentication">
-          <select value={auth} onChange={(e) => setAuth(e.target.value as "name" | "oauth")}>
-            <option value="name">Credential by name</option>
-            <option value="oauth">Authorise by OAuth</option>
           </select>
         </Field>
-      ) : null}
-      {byOAuth ? (
-        <>
-          <Field label="Client id" hint={clientIdHint(picked)}>
+        <Field label="Name" hint="Lowercase, no spaces; toolboxes use it: hubspot, slack">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="hubspot"
+            style={{ width: 160 }}
+          />
+        </Field>
+        <Field label="Transport">
+          <select value={transport} onChange={(e) => setTransport(e.target.value as "http" | "stdio")}>
+            <option value="http">MCP over HTTP</option>
+            <option value="stdio">MCP over stdio</option>
+          </select>
+        </Field>
+        {transport === "http" ? (
+          <Field label="URL">
             <input
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              placeholder={picked?.clientSecretEnvExample ? "required" : "optional"}
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://…/mcp"
+              style={{ width: 380 }}
+            />
+          </Field>
+        ) : (
+          <Field label="Command" hint="Runs inside the board: one of the lines the operator allows">
+            <input
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+              placeholder="npx -y some-mcp-server"
+              list="stdio-commands"
+              style={{ width: 380 }}
+            />
+            <datalist id="stdio-commands">
+              {(stdioCommands ?? []).map((line) => (
+                <option key={line} value={line.replace(/\s\*$/, " ")} />
+              ))}
+            </datalist>
+          </Field>
+        )}
+        {privateNote ? (
+          <PrivateHint flag={privateNote} listed={privateDestinations ?? []} own={ownPrivateDestinations} />
+        ) : null}
+        {stdioRefused ? (
+          <span className="hint" style={{ color: "var(--warn-ink)" }}>
+            {stdioCommands?.length
+              ? `This board runs only these commands for connections: ${stdioCommands.join(" · ")} (a final * takes any further arguments).`
+              : "This board runs no commands for connections."}{" "}
+            A stdio server runs inside the board, so the operator lists each command line it may run
+            (board.stdioCommands on the chart, or ROSTERDOCK_STDIO_COMMANDS).
+          </span>
+        ) : null}
+        {oauthOffered && transport === "http" ? (
+          <Field label="Authentication">
+            <select value={auth} onChange={(e) => setAuth(e.target.value as "name" | "oauth")}>
+              <option value="name">Credential by name</option>
+              <option value="oauth">Authorise by OAuth</option>
+            </select>
+          </Field>
+        ) : null}
+        {byOAuth ? (
+          <>
+            <Field label="Client id" hint={clientIdHint(picked)}>
+              <input
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+                placeholder={picked?.clientSecretEnvExample ? "required" : "optional"}
+                className="mono"
+                style={{ width: 200 }}
+              />
+            </Field>
+            {clientId.trim() ? (
+              <Field
+                label="Client secret env var NAME"
+                hint="If the server issued one; a company secret, or a name the board shares"
+              >
+                <input
+                  value={clientSecretEnvName}
+                  onChange={(e) => setClientSecretEnvName(e.target.value)}
+                  placeholder="NOTION_OAUTH_CLIENT_SECRET"
+                  className="mono"
+                  style={{ width: 240 }}
+                />
+              </Field>
+            ) : null}
+          </>
+        ) : oauthOnlyUnavailable ? (
+          <span className="hint" style={{ color: "var(--warn-ink)" }}>
+            {picked.name} authorises by OAuth only, and this board has no secret store to keep the tokens in.
+            Turn one on (board.oauth.enabled on the chart, or ROSTERDOCK_SECRET_STORE) and add it again.
+          </span>
+        ) : (
+          <Field label="Credential env var NAME" hint="A company secret, or a name the board shares">
+            <input
+              value={authEnvName}
+              onChange={(e) => setAuthEnvName(e.target.value)}
+              placeholder="N8N_MCP_TOKEN"
               className="mono"
               style={{ width: 200 }}
             />
           </Field>
-          {clientId.trim() ? (
-            <Field
-              label="Client secret env var NAME"
-              hint="If the server issued one; a company secret, or a name the board shares"
-            >
-              <input
-                value={clientSecretEnvName}
-                onChange={(e) => setClientSecretEnvName(e.target.value)}
-                placeholder="NOTION_OAUTH_CLIENT_SECRET"
-                className="mono"
-                style={{ width: 220 }}
-              />
-            </Field>
-          ) : null}
-        </>
-      ) : oauthOnlyUnavailable ? (
-        <span className="hint" style={{ color: "var(--warn-ink)" }}>
-          {picked.name} authorises by OAuth only, and this board has no secret store to keep the tokens in.
-          Turn one on (board.oauth.enabled on the chart, or ROSTERDOCK_SECRET_STORE) and add it again.
-        </span>
-      ) : (
-        <Field label="Credential env var NAME" hint="A company secret, or a name the board shares">
-          <input
-            value={authEnvName}
-            onChange={(e) => setAuthEnvName(e.target.value)}
-            placeholder="N8N_MCP_TOKEN"
-            className="mono"
-            style={{ width: 200 }}
-          />
-        </Field>
-      )}
-      {onSetSecret && secretTarget ? (
-        <SecretValueField name={secretTarget} value={secretValue} onChange={setSecretValue} />
-      ) : null}
-      <Button
-        type="submit"
-        variant="primary"
-        disabled={busy || !name.trim() || oauthOnlyUnavailable || stdioRefused}
-      >
-        <Plug size={14} />
-        <span>Add connection</span>
-      </Button>
+        )}
+        {onSetSecret && secretTarget ? (
+          <SecretValueField name={secretTarget} value={secretValue} onChange={setSecretValue} />
+        ) : null}
+      </div>
+      <div className="form-foot plain">
+        <Button
+          type="submit"
+          variant="primary"
+          aria-busy={busy}
+          disabled={busy || !name.trim() || oauthOnlyUnavailable || stdioRefused}
+        >
+          {busy ? <span className="spin btn-spin" aria-hidden="true" /> : <Plug size={14} />}
+          <span>Add connection</span>
+        </Button>
+      </div>
     </form>
   );
 }
@@ -515,7 +532,9 @@ function AddOpenApiForm({
   const [allow, setAllow] = useState<Set<string>>(new Set());
   const [writes, setWrites] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  /** Which button's work is under way: the spinner shows on that one, and both wait. */
+  const [working, setWorking] = useState<"preview" | "add" | null>(null);
+  const busy = working !== null;
   // The board reads JSON or YAML; the text goes as it is.
   const parse = (): string | null => specText.trim() || null;
   const preview = async () => {
@@ -524,7 +543,7 @@ function AddOpenApiForm({
       setError("Paste the spec first (JSON or YAML).");
       return;
     }
-    setBusy(true);
+    setWorking("preview");
     try {
       const s = await onPreview(spec);
       setScan(s);
@@ -534,14 +553,14 @@ function AddOpenApiForm({
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setBusy(false);
+      setWorking(null);
     }
   };
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
     const spec = parse();
     if (!spec || !name.trim() || !url.trim() || !allow.size) return;
-    setBusy(true);
+    setWorking("add");
     try {
       if (
         onSetSecret &&
@@ -569,7 +588,7 @@ function AddOpenApiForm({
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setBusy(false);
+      setWorking(null);
     }
   };
   const toggle = (set: Set<string>, id: string, on: (s: Set<string>) => void) => {
@@ -579,14 +598,14 @@ function AddOpenApiForm({
     on(next);
   };
   return (
-    <form className="flex flex-col gap-2" onSubmit={submit}>
+    <form className="flex flex-col gap-4" onSubmit={submit}>
       <div className="fields">
         <Field label="Name">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="crm"
-            style={{ width: 120 }}
+            style={{ width: 160 }}
           />
         </Field>
         <Field label="Base URL">
@@ -594,7 +613,7 @@ function AddOpenApiForm({
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://api.example.com/v1"
-            style={{ width: 240 }}
+            style={{ width: 380 }}
           />
         </Field>
         {privateDestinations && privateFlag(url, privateDestinations) ? (
@@ -616,9 +635,6 @@ function AddOpenApiForm({
         {onSetSecret && authEnvName.trim() ? (
           <SecretValueField name={authEnvName.trim()} value={secretValue} onChange={setSecretValue} />
         ) : null}
-        <Button type="button" disabled={busy || !specText.trim()} onClick={() => void preview()}>
-          Preview operations
-        </Button>
       </div>
       <Field
         label="OpenAPI 3.x spec (JSON)"
@@ -628,66 +644,82 @@ function AddOpenApiForm({
           value={specText}
           onChange={(e) => setSpecText(e.target.value)}
           className="mono"
-          style={{ minHeight: 80 }}
+          style={{ minHeight: 160 }}
           placeholder='{"openapi":"3.1.0", "paths": {...}}'
         />
       </Field>
-      {error ? <Pill tone="bad">{error}</Pill> : null}
+      {error ? <FormError>{error}</FormError> : null}
       {scan ? (
-        <table className="costs">
-          <thead>
-            <tr>
-              <th>Expose</th>
-              <th>Operation</th>
-              <th>Method and path</th>
-              <th>Classification</th>
-            </tr>
-          </thead>
-          <tbody>
-            {scan.operations.map((o) => (
-              <tr key={o.operationId}>
-                <td>
-                  <input
-                    type="checkbox"
-                    checked={allow.has(o.operationId)}
-                    onChange={() => toggle(allow, o.operationId, setAllow)}
-                    aria-label={`expose ${o.operationId}`}
-                  />
-                </td>
-                <td className="mono">{o.name}</td>
-                <td className="mono text-muted">
-                  {o.method.toUpperCase()} {o.path}
-                </td>
-                <td>
-                  {o.write ? (
-                    <Pill tone="warn">write</Pill>
-                  ) : (
-                    <label className="flex items-center gap-1.5 text-[12px]">
-                      <input
-                        type="checkbox"
-                        checked={writes.has(o.operationId)}
-                        onChange={() => toggle(writes, o.operationId, setWrites)}
-                      />
-                      treat as a write
-                    </label>
-                  )}
-                </td>
+        // A long operation name or path wraps; anything still wider scrolls inside the card, not the page.
+        <div className="overflow-x-auto">
+          <table className="costs">
+            <thead>
+              <tr>
+                <th>Expose</th>
+                <th>Operation</th>
+                <th>Method and path</th>
+                <th>Classification</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {scan.operations.map((o) => (
+                <tr key={o.operationId}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={allow.has(o.operationId)}
+                      onChange={() => toggle(allow, o.operationId, setAllow)}
+                      aria-label={`expose ${o.operationId}`}
+                    />
+                  </td>
+                  <td className="mono break-anywhere">{o.name}</td>
+                  <td className="mono text-muted break-anywhere">
+                    {o.method.toUpperCase()} {o.path}
+                  </td>
+                  <td>
+                    {o.write ? (
+                      <Pill tone="warn">write</Pill>
+                    ) : (
+                      <label className="flex items-center gap-1.5 text-[12px] whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          checked={writes.has(o.operationId)}
+                          onChange={() => toggle(writes, o.operationId, setWrites)}
+                        />
+                        treat as a write
+                      </label>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
-      {scan ? (
-        <div>
+      {/* One primary: Preview until the spec is read, then Add, with Preview again beside it. */}
+      <div className={scan ? "form-foot" : "form-foot plain"}>
+        {scan ? (
           <Button
             type="submit"
             variant="primary"
+            aria-busy={working === "add"}
             disabled={busy || !name.trim() || !url.trim() || !allow.size}
           >
+            {working === "add" ? <span className="spin btn-spin" aria-hidden="true" /> : null}
             Add OpenAPI connection
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+        <Button
+          type="button"
+          variant={scan ? "ghost" : "primary"}
+          aria-busy={working === "preview"}
+          disabled={busy || !specText.trim()}
+          onClick={() => void preview()}
+        >
+          {working === "preview" ? <span className="spin btn-spin" aria-hidden="true" /> : null}
+          Preview operations
+        </Button>
+      </div>
     </form>
   );
 }
@@ -732,24 +764,33 @@ export function AddWebForm({
           This company has its web connection: {existing.name}. Its sites are on its card above.
         </span>
       ) : (
-        <form className="fields" onSubmit={submit}>
-          <Field label="Name" hint="Toolboxes use it">
-            <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: 120 }} />
-          </Field>
-          <Field label="Sites" hint="Domains, each with the sites under it; empty for any public site">
-            <input
-              value={domains}
-              onChange={(e) => setDomains(e.target.value)}
-              placeholder="gong.io, developers.hubspot.com"
-              className="mono"
-              style={{ width: 280 }}
-            />
-          </Field>
-          {parsed.bad !== null ? <Pill tone="bad">{`${parsed.bad} is not a domain`}</Pill> : null}
-          <Button type="submit" variant="primary" disabled={busy || !name.trim() || parsed.bad !== null}>
-            <Plug size={14} />
-            <span>Add the web connection</span>
-          </Button>
+        <form className="flex flex-col gap-4" onSubmit={submit}>
+          <div className="fields">
+            <Field label="Name" hint="Toolboxes use it">
+              <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: 120 }} />
+            </Field>
+            <Field label="Sites" hint="Domains, each with the sites under it; empty for any public site">
+              <input
+                value={domains}
+                onChange={(e) => setDomains(e.target.value)}
+                placeholder="gong.io, developers.hubspot.com"
+                className="mono"
+                style={{ width: 280 }}
+              />
+            </Field>
+          </div>
+          {parsed.bad !== null ? <FormError>{`${parsed.bad} is not a domain`}</FormError> : null}
+          <div className="form-foot plain">
+            <Button
+              type="submit"
+              variant="primary"
+              aria-busy={busy}
+              disabled={busy || !name.trim() || parsed.bad !== null}
+            >
+              {busy ? <span className="spin btn-spin" aria-hidden="true" /> : <Plug size={14} />}
+              <span>Add the web connection</span>
+            </Button>
+          </div>
         </form>
       )}
     </div>
@@ -800,71 +841,76 @@ function SecretsSection({
     }
   };
   return (
-    <div className="flex flex-col gap-2 border-t border-border pt-3">
-      <div className="flex flex-col gap-0.5">
-        <span className="font-semibold">Secrets</span>
-        <span className="hint">
-          Values for the names connections use, kept in the board&apos;s secret store for this company alone.
-          A value set here is used before a name the board shares, and is never shown again; set it again to
-          replace it.
-        </span>
-      </div>
-      {error ? <Pill tone="bad">{error}</Pill> : null}
+    <section className="card card-pad flex flex-col gap-4" aria-labelledby="secrets-title">
+      <CardHeader id="secrets-title" title="Secrets">
+        Values for the names connections use, kept in the board&apos;s secret store for this company alone. A
+        value set here is used before a name the board shares, and is never shown again; set it again to
+        replace it.
+      </CardHeader>
+      {error ? <FormError>{error}</FormError> : null}
       {secrets.length ? (
-        <div className="flex flex-wrap gap-2">
+        <ul className="secret-list">
           {secrets.map((s) => (
-            <span
-              key={s.name}
-              className="flex items-center gap-1.5 rounded-[6px] border border-border px-2 py-1 text-[12px]"
-            >
-              <KeyRound size={12} />
-              <span className="mono">{s.name}</span>
-              <span className="text-muted">set {relativeTime(s.updatedAt)}</span>
+            <li key={s.name}>
+              <KeyRound size={14} className="text-muted" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="mono name" title={s.name}>
+                  {s.name}
+                </div>
+                <div className="hint">set {relativeTime(s.updatedAt)}</div>
+              </div>
               {canEdit ? (
-                <>
-                  <button className="link" onClick={() => setName(s.name)} disabled={busy}>
+                <div className="acts">
+                  <Button size="sm" onClick={() => setName(s.name)} disabled={busy}>
                     replace
-                  </button>
-                  <button className="link" onClick={() => void act(() => remove(s.name))} disabled={busy}>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => void act(() => remove(s.name))}
+                    disabled={busy}
+                  >
                     remove
-                  </button>
-                </>
+                  </Button>
+                </div>
               ) : null}
-            </span>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : (
-        <span className="hint">No values set here yet.</span>
+        <Empty variant="section">No values set here yet.</Empty>
       )}
       {canEdit ? (
-        <form className="fields" onSubmit={submit}>
-          <Field label="Name" hint="The env var NAME a connection uses">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="N8N_MCP_TOKEN"
-              className="mono"
-              style={{ width: 220 }}
-            />
-          </Field>
-          <Field label="Value">
-            <input
-              type="password"
-              autoComplete="off"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder="paste the token"
-              className="mono"
-              style={{ width: 220 }}
-            />
-          </Field>
-          <Button type="submit" variant="primary" disabled={busy || !name.trim() || !value.trim()}>
-            <KeyRound size={14} />
-            <span>Set value</span>
-          </Button>
+        <form className="flex flex-col gap-4" onSubmit={submit}>
+          <div className="fields">
+            <Field label="Name" hint="The env var NAME a connection uses" className="grow-name">
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="N8N_MCP_TOKEN"
+                className="mono"
+              />
+            </Field>
+            <Field label="Value" className="grow-value">
+              <input
+                type="password"
+                autoComplete="off"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder="paste the token"
+                className="mono"
+              />
+            </Field>
+          </div>
+          <div className="form-foot plain">
+            <Button type="submit" variant="primary" disabled={busy || !name.trim() || !value.trim()}>
+              <KeyRound size={14} />
+              <span>Set value</span>
+            </Button>
+          </div>
         </form>
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -891,44 +937,50 @@ function HeldReads({
   };
   const one = held.length === 1;
   return (
-    <div className="flex flex-col gap-1.5 rounded-[6px] border border-border px-2.5 py-2 text-[12px]">
-      <span>
+    <div className="held">
+      <p className="held-lead">
         <span className="font-semibold">
           {connection} says {one ? "this tool only reads" : `these ${held.length} tools only read`}.
         </span>{" "}
-        <span className="text-muted">
+        <span>
           Neither {one ? "its name" : "their names"} nor the catalog says so, so a call to{" "}
           {one ? "it" : "one"} waits for approval as a write until{" "}
           {canEdit ? "you confirm" : "an owner or admin confirms"} it reads.
           {canEdit ? " Confirm a tool once you are sure it changes nothing." : ""}
         </span>
-      </span>
-      <div className="chips">
+      </p>
+      <ul className="held-list">
         {held.map((t) => (
-          <span
-            key={t.name}
-            className="flex items-center gap-1.5 rounded-[6px] border border-border px-2 py-1"
-            title={t.description || undefined}
-          >
-            <span className="mono">{t.name}</span>
+          <li key={t.name}>
+            <span className="tool gate">{t.name}</span>
+            <span className="desc-line" title={t.description || undefined}>
+              {t.description}
+            </span>
             {canEdit ? (
-              <button
-                className="link"
+              <Button
+                size="sm"
                 aria-label={`Confirm ${t.name} as read`}
                 disabled={busy}
                 onClick={() => void confirm([t.name])}
               >
                 Confirm as read
-              </button>
+              </Button>
             ) : null}
-          </span>
+          </li>
         ))}
-        {canEdit && !one ? (
-          <Button size="sm" disabled={busy} onClick={() => void confirm(held.map((t) => t.name))}>
+      </ul>
+      {canEdit && !one ? (
+        <div className="form-foot plain">
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={busy}
+            onClick={() => void confirm(held.map((t) => t.name))}
+          >
             Confirm all {held.length} as reads
           </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -961,10 +1013,9 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
       ? (name: string, value: string) => wrap(() => setSecretFirst(name, value))()
       : undefined;
   return (
-    <div className="card flex flex-col gap-3 px-[18px] py-4">
-      <div className="flex flex-col gap-0.5">
-        <span className="font-semibold">Connections</span>
-        <span className="hint">
+    <>
+      <section className="card card-pad flex flex-col gap-3" aria-labelledby="connections-title">
+        <CardHeader id="connections-title" title="Connections">
           The live systems teammates can reach, always through the board. Reads run; writes wait for you in
           Approvals. Credentials are env var names: this company&apos;s secrets, or names the board shares
           {p.features?.sharedEnvNames ? ` (${p.features.sharedEnvNames.join(", ") || "none"})` : ""}; the rest
@@ -975,174 +1026,189 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
           {p.features?.oauth
             ? " A value can be set under its name below; it goes into the board's secret store and is never shown again. A connection may authorise by OAuth instead; its tokens live in the same store."
             : ""}
-        </span>
-      </div>
-      {error ? <Pill tone="bad">{error}</Pill> : null}
-      <div className="flex flex-col gap-2">
-        {p.connections.map((c) => (
-          <div key={c.id} className="flex flex-col gap-2 rounded-[8px] border border-border px-3 py-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <button className="link" onClick={() => setOpen(open === c.id ? null : c.id)}>
-                {c.name}
-              </button>
-              <Pill tone={c.enabled ? "ok" : "muted"}>{c.enabled ? "on" : "off"}</Pill>
-              <span className="text-[12px] text-muted">{connectionSummary(c)}</span>
-              {c.kind === "web" ? null : c.authEnvName ? (
-                <Tip text="Credential by name">
-                  <span className="tool">{c.authEnvName}</span>
-                </Tip>
-              ) : c.oauth ? (
-                <Pill tone={c.oauth.authorizedAt ? "ok" : "warn"}>{credentialLine(c)}</Pill>
-              ) : (
-                <span className="text-[12px] text-muted">no credential</span>
-              )}
-              {p.canEdit ? (
-                <span className="ml-auto flex gap-1.5">
-                  {c.oauth ? (
-                    <Tip text="Go to the server's consent page; the board keeps the tokens">
+        </CardHeader>
+        {error ? <FormError>{error}</FormError> : null}
+        <div className="flex flex-col gap-3">
+          {p.connections.map((c) => (
+            <div key={c.id} className="conn">
+              <div className="conn-head">
+                <div className="conn-main">
+                  <div className="conn-name">
+                    <button
+                      className={cn("link disclose", !c.enabled && "is-off")}
+                      aria-expanded={open === c.id}
+                      onClick={() => setOpen(open === c.id ? null : c.id)}
+                    >
+                      {c.name}
+                      {open === c.id ? (
+                        <ChevronDown size={14} aria-hidden="true" />
+                      ) : (
+                        <ChevronRight size={14} aria-hidden="true" />
+                      )}
+                    </button>
+                    <Pill tone={c.enabled ? "neutral" : "muted"}>{c.enabled ? "on" : "off"}</Pill>
+                  </div>
+                  <span className="conn-sum">{connectionSummary(c)}</span>
+                  {c.kind !== "web" || checkLine(c) ? (
+                    <div className="conn-meta">
+                      {c.kind === "web" ? null : c.authEnvName ? (
+                        <Tip text="Credential by name">
+                          <span className="tool">{c.authEnvName}</span>
+                        </Tip>
+                      ) : c.oauth ? (
+                        <Pill tone={c.oauth.authorizedAt ? "neutral" : "warn"}>{credentialLine(c)}</Pill>
+                      ) : (
+                        <span>no credential</span>
+                      )}
+                      {checkLine(c) ? (
+                        <span style={{ color: c.lastCheck?.ok ? "var(--muted)" : "var(--bad)" }}>
+                          {checkLine(c)}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+                {p.canEdit ? (
+                  <div className="conn-acts">
+                    {c.oauth ? (
+                      <Tip text="Go to the server's consent page; the board keeps the tokens">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={wrap(async () => {
+                            const { url } = await p.startOAuth(c.id);
+                            window.location.assign(consentUrl(url));
+                          })}
+                        >
+                          <KeyRound size={14} />
+                          <span>{c.oauth.authorizedAt ? "Authorise again" : "Authorise"}</span>
+                        </Button>
+                      </Tip>
+                    ) : null}
+                    <Tip text="Does it answer with this credential, and still list what we know?">
+                      <Button size="sm" onClick={wrap(() => p.checkConnection(c.id))}>
+                        <Activity size={14} />
+                        <span>Check</span>
+                      </Button>
+                    </Tip>
+                    {c.kind === "mcp" ? (
+                      <Tip text="Ask the server for its tools again">
+                        <Button size="sm" onClick={wrap(() => p.discoverConnection(c.id))}>
+                          <RefreshCw size={14} />
+                          <span>Discover</span>
+                        </Button>
+                      </Tip>
+                    ) : null}
+                    <Button size="sm" onClick={wrap(() => p.updateConnection(c.id, { enabled: !c.enabled }))}>
+                      {c.enabled ? "Switch off" : "Switch on"}
+                    </Button>
+                    <span className="vr" aria-hidden="true" />
+                    <Tip text="Remove">
                       <Button
                         size="sm"
-                        variant={c.oauth.authorizedAt ? "ghost" : "accent"}
-                        onClick={wrap(async () => {
-                          const { url } = await p.startOAuth(c.id);
-                          window.location.assign(consentUrl(url));
-                        })}
+                        variant="danger"
+                        className="icon"
+                        aria-label="Remove"
+                        onClick={wrap(() => p.deleteConnection(c.id))}
                       >
-                        <KeyRound size={14} />
-                        <span>{c.oauth.authorizedAt ? "Authorise again" : "Authorise"}</span>
+                        <Trash2 size={14} />
                       </Button>
                     </Tip>
+                  </div>
+                ) : null}
+              </div>
+              {heldReads(c).length ? (
+                <HeldReads
+                  connection={c.name}
+                  held={heldReads(c)}
+                  canEdit={p.canEdit}
+                  onConfirm={(names) => wrap(() => p.updateConnection(c.id, confirmAsRead(names)))()}
+                />
+              ) : null}
+              {c.kind === "web" ? (
+                <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                  <span className="text-muted">Sites</span>
+                  {p.canEdit ? (
+                    <DomainsField
+                      label={`${c.name} sites`}
+                      value={webDomainsOf(c)}
+                      placeholder="any public site"
+                      onSave={(domains) => wrap(() => p.updateConnection(c.id, { domains }))()}
+                    />
+                  ) : (
+                    <span>{domainsPhrase(webDomainsOf(c))}</span>
+                  )}
+                  {p.features?.web === false ? (
+                    <span style={{ color: "var(--warn-ink)" }}>
+                      This board&apos;s operator keeps it off the web: it reads no page.
+                    </span>
                   ) : null}
-                  <Tip text="Does it answer with this credential, and still list what we know?">
-                    <Button size="sm" onClick={wrap(() => p.checkConnection(c.id))}>
-                      <Activity size={14} />
-                      <span>Check</span>
-                    </Button>
-                  </Tip>
-                  {c.kind === "mcp" ? (
-                    <Tip text="Ask the server for its tools again">
-                      <Button size="sm" onClick={wrap(() => p.discoverConnection(c.id))}>
-                        <RefreshCw size={14} />
-                        <span>Discover</span>
-                      </Button>
-                    </Tip>
-                  ) : null}
-                  <Button size="sm" onClick={wrap(() => p.updateConnection(c.id, { enabled: !c.enabled }))}>
-                    {c.enabled ? "Switch off" : "Switch on"}
-                  </Button>
-                  <Tip text="Remove">
-                    <Button size="sm" aria-label="Remove" onClick={wrap(() => p.deleteConnection(c.id))}>
-                      <Trash2 size={14} />
-                    </Button>
-                  </Tip>
-                </span>
+                </div>
+              ) : null}
+              {open === c.id ? (
+                c.tools.length ? (
+                  <div className="tools">
+                    {c.tools.map((t) => (
+                      <div key={t.name} className="toolrow">
+                        <button
+                          className={cn("flip", t.write && !t.off && "gate", t.off && "off")}
+                          title={`${t.description || t.name} · ${sourceNote(t)}${t.off ? " · switched off by a person; refused for every teammate" : p.canEdit ? ". Click to flip." : ""}`}
+                          disabled={!p.canEdit || !!t.off}
+                          onClick={wrap(() =>
+                            p.updateConnection(c.id, { tools: [{ name: t.name, write: !t.write }] }),
+                          )}
+                        >
+                          {t.write && !t.off ? <Hand size={12} aria-hidden="true" /> : null}
+                          <span className="flip-name">{t.name}</span>
+                          <span className="flip-mode"> · {t.off ? "off" : t.write ? "write" : "read"}</span>
+                        </button>
+                        {p.canEdit ? (
+                          <button
+                            className="pow"
+                            aria-label={t.off ? `Switch ${t.name} on` : `Switch ${t.name} off`}
+                            title={
+                              t.off
+                                ? "Switch this tool on again for every teammate"
+                                : "Switch this tool off for every teammate; it is refused whatever a toolbox grants"
+                            }
+                            onClick={wrap(() =>
+                              p.updateConnection(c.id, { tools: [{ name: t.name, off: !t.off }] }),
+                            )}
+                          >
+                            {t.off ? <Power size={14} /> : <PowerOff size={14} />}
+                          </button>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="footnote">No tools known yet. Discover them.</span>
+                )
               ) : null}
             </div>
-            {checkLine(c) ? (
-              <span
-                className="text-[12px]"
-                style={{ color: c.lastCheck?.ok ? "var(--muted)" : "var(--bad)" }}
-              >
-                {checkLine(c)}
-              </span>
-            ) : null}
-            {heldReads(c).length ? (
-              <HeldReads
-                connection={c.name}
-                held={heldReads(c)}
-                canEdit={p.canEdit}
-                onConfirm={(names) => wrap(() => p.updateConnection(c.id, confirmAsRead(names)))()}
-              />
-            ) : null}
-            {c.kind === "web" ? (
-              <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                <span className="text-muted">Sites</span>
-                {p.canEdit ? (
-                  <DomainsField
-                    label={`${c.name} sites`}
-                    value={webDomainsOf(c)}
-                    placeholder="any public site"
-                    onSave={(domains) => wrap(() => p.updateConnection(c.id, { domains }))()}
-                  />
-                ) : (
-                  <span>{domainsPhrase(webDomainsOf(c))}</span>
-                )}
-                {p.features?.web === false ? (
-                  <span style={{ color: "var(--warn-ink)" }}>
-                    This board&apos;s operator keeps it off the web: it reads no page.
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-            {open === c.id ? (
-              <div className="chips">
-                {c.tools.map((t) => (
-                  <span key={t.name} className="chips" style={{ gap: 2 }}>
-                    <button
-                      className="tool"
-                      title={`${t.description || t.name} · ${sourceNote(t)}${t.off ? " · switched off by a person; refused for every teammate" : p.canEdit ? ". Click to flip." : ""}`}
-                      disabled={!p.canEdit || !!t.off}
-                      onClick={wrap(() =>
-                        p.updateConnection(c.id, { tools: [{ name: t.name, write: !t.write }] }),
-                      )}
-                      style={{
-                        color: t.off ? "var(--muted)" : t.write ? "var(--warn-ink)" : undefined,
-                        textDecoration: t.off ? "line-through" : undefined,
-                      }}
-                    >
-                      {t.name} · {t.off ? "off" : t.write ? "write" : "read"}
-                    </button>
-                    {p.canEdit ? (
-                      <button
-                        className="tool"
-                        aria-label={t.off ? `Switch ${t.name} on` : `Switch ${t.name} off`}
-                        title={
-                          t.off
-                            ? "Switch this tool on again for every teammate"
-                            : "Switch this tool off for every teammate; it is refused whatever a toolbox grants"
-                        }
-                        onClick={wrap(() =>
-                          p.updateConnection(c.id, { tools: [{ name: t.name, off: !t.off }] }),
-                        )}
-                      >
-                        {t.off ? <Power size={11} /> : <PowerOff size={11} />}
-                      </button>
-                    ) : null}
-                  </span>
-                ))}
-                {c.tools.length === 0 ? (
-                  <span className="text-[12px] text-muted">No tools known yet. Discover them.</span>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        ))}
-        {p.connections.length === 0 ? (
-          <span className="hint">
-            No connections yet. Add one below; then grant it to teammates in their toolbox.
-          </span>
-        ) : null}
-      </div>
-      {p.features?.oauth && p.loadSecrets && p.setSecret && p.deleteSecret ? (
-        <SecretsSection canEdit={p.canEdit} load={p.loadSecrets} set={p.setSecret} remove={p.deleteSecret} />
-      ) : null}
+          ))}
+          {p.connections.length === 0 ? (
+            <span className="hint">
+              No connections yet. Add one below; then grant it to teammates in their toolbox.
+            </span>
+          ) : null}
+        </div>
+      </section>
       {p.canEdit ? (
-        <div className="flex flex-col gap-2 border-t border-border pt-3">
-          <div className="flex gap-2">
-            <Button size="sm" variant={kind === "mcp" ? "primary" : "ghost"} onClick={() => setKind("mcp")}>
-              MCP server
-            </Button>
-            <Button
-              size="sm"
-              variant={kind === "openapi" ? "primary" : "ghost"}
-              onClick={() => setKind("openapi")}
-            >
-              OpenAPI service
-            </Button>
-            <Button size="sm" variant={kind === "web" ? "primary" : "ghost"} onClick={() => setKind("web")}>
-              Web, built in
-            </Button>
-          </div>
+        <section className="card card-pad flex flex-col gap-4" aria-labelledby="add-connection-title">
+          <CardHeader id="add-connection-title" title="Add a connection" />
+          <Segs
+            label="Kind"
+            className="choice-row"
+            itemClassName="choice-tile"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: "mcp", label: "MCP server" },
+              { value: "openapi", label: "OpenAPI service" },
+              { value: "web", label: "Web, built in" },
+            ]}
+          />
           {kind === "web" ? (
             <AddWebForm
               existing={web}
@@ -1168,8 +1234,11 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
               onSetSecret={setSecret}
             />
           )}
-        </div>
+        </section>
       ) : null}
-    </div>
+      {p.features?.oauth && p.loadSecrets && p.setSecret && p.deleteSecret ? (
+        <SecretsSection canEdit={p.canEdit} load={p.loadSecrets} set={p.setSecret} remove={p.deleteSecret} />
+      ) : null}
+    </>
   );
 }

@@ -6,9 +6,10 @@ import type {
   CreateTaskInput,
   CreateTeammateInput,
 } from "@rosterdock/shared";
+import { Plus } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import type { CompanyData, GoalDetail, TeammateTemplate } from "../api/types.ts";
-import { Avatar, Button, Field, Modal, Thinking } from "../components/ui.tsx";
+import { Avatar, Button, ChoiceTiles, Field, Modal, Thinking } from "../components/ui.tsx";
 import { DEFAULT_MODEL, engineChoices, PICKABLE_ENGINES, POLICY_LABEL } from "../lib/format.ts";
 
 export const DEPT_TEMPLATES: Record<
@@ -44,7 +45,7 @@ function Footer({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex justify-end gap-2">
+    <div className="modal-foot flex justify-end gap-2">
       <Button type="button" onClick={onClose}>
         Cancel
       </Button>
@@ -109,20 +110,22 @@ export function CreateProjectModal({
             autoFocus
           />
         </Field>
-        <Field label="Client" hint="Client-specific policies bind per project, never board-wide.">
-          <input value={client} onChange={(e) => setClient(e.target.value)} placeholder="Internal" />
-        </Field>
-        <Field
-          label="Chargeback tag (optional)"
-          hint="A cost centre or invoice reference; the monthly cost report groups by it."
-        >
-          <input
-            value={chargebackTag}
-            onChange={(e) => setChargebackTag(e.target.value)}
-            placeholder="ACME-2026-Q3"
-            className="mono"
-          />
-        </Field>
+        <div className="grid2">
+          <Field label="Client" hint="Client-specific policies bind per project, never board-wide.">
+            <input value={client} onChange={(e) => setClient(e.target.value)} placeholder="Internal" />
+          </Field>
+          <Field
+            label="Chargeback tag (optional)"
+            hint="A cost centre or invoice reference; the monthly cost report groups by it."
+          >
+            <input
+              value={chargebackTag}
+              onChange={(e) => setChargebackTag(e.target.value)}
+              placeholder="ACME-2026-Q3"
+              className="mono"
+            />
+          </Field>
+        </div>
         <Field
           label="Repository (optional)"
           hint="An https git URL the worker clones. Credentials come from the worker environment by name."
@@ -174,52 +177,27 @@ export function CreateDepartmentModal({
           sandbox: pool.trim() ? { pool: pool.trim() } : {},
         })}
       >
-        <Field
-          label="Template"
-          hint={
-            DEPT_TEMPLATES[tpl]!.roles.length
-              ? `Roles: ${DEPT_TEMPLATES[tpl]!.roles.join(", ")}`
-              : "No suggested roles"
-          }
-        >
-          <select value={tpl} onChange={(e) => pickTpl(e.target.value)}>
-            {Object.entries(DEPT_TEMPLATES).map(([k, t]) => (
-              <option key={k} value={k}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Name">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Engineering" />
-        </Field>
-        <Field
-          label="Write policy"
-          hint="Narrows what members may do with live systems. Never widens a toolbox."
-        >
-          <select
-            value={policy}
-            onChange={(e) => setPolicy(e.target.value as CreateDepartmentInput["writePolicy"])}
+        <div className="grid2">
+          <Field
+            label="Template"
+            hint={
+              DEPT_TEMPLATES[tpl]!.roles.length
+                ? `Roles: ${DEPT_TEMPLATES[tpl]!.roles.join(", ")}`
+                : "No suggested roles"
+            }
           >
-            {Object.entries(POLICY_LABEL).map(([k, l]) => (
-              <option key={k} value={k}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field
-          label="Runs on (optional)"
-          hint="A worker pool your operator set up with its own network rules (the chart's worker.pools). Empty: the default fleet."
-        >
-          <input
-            value={pool}
-            onChange={(e) => setPool(e.target.value)}
-            placeholder="secure"
-            className="mono"
-            pattern="[a-z0-9][a-z0-9-]{0,31}"
-          />
-        </Field>
+            <select value={tpl} onChange={(e) => pickTpl(e.target.value)}>
+              {Object.entries(DEPT_TEMPLATES).map(([k, t]) => (
+                <option key={k} value={k}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Name">
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Engineering" />
+          </Field>
+        </div>
         <Field label="Lead">
           <select value={lead} onChange={(e) => setLead(e.target.value)}>
             <option value="">No lead yet</option>
@@ -254,6 +232,35 @@ export function CreateDepartmentModal({
             ) : null}
           </div>
         </Field>
+        <div className="grid2">
+          <Field
+            label="Write policy"
+            hint="Narrows what members may do with live systems. Never widens a toolbox."
+          >
+            <select
+              value={policy}
+              onChange={(e) => setPolicy(e.target.value as CreateDepartmentInput["writePolicy"])}
+            >
+              {Object.entries(POLICY_LABEL).map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field
+            label="Runs on (optional)"
+            hint="A worker pool your operator set up with its own network rules (the chart's worker.pools). Empty: the default fleet."
+          >
+            <input
+              value={pool}
+              onChange={(e) => setPool(e.target.value)}
+              placeholder="secure"
+              className="mono"
+              pattern="[a-z0-9][a-z0-9-]{0,31}"
+            />
+          </Field>
+        </div>
         <Footer onClose={onClose} submitLabel="Create department" busy={busy} disabled={!name.trim()} />
       </form>
     </Modal>
@@ -283,10 +290,31 @@ export function CreateTaskModal({
   const [kind, id] = assignee
     ? (assignee.split(":") as ["user" | "teammate", string])
     : [undefined, undefined];
+  const assigneeField = (
+    <Field label="Assignee">
+      <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+        <option value="">Unassigned</option>
+        <optgroup label="Teammates">
+          {data.teammates.map((t) => (
+            <option key={t.id} value={`teammate:${t.id}`}>
+              {t.name} · {t.role}
+            </option>
+          ))}
+        </optgroup>
+        <optgroup label="People">
+          {data.members.map((m) => (
+            <option key={m.userId} value={`user:${m.userId}`}>
+              {m.name}
+            </option>
+          ))}
+        </optgroup>
+      </select>
+    </Field>
+  );
   return (
     <Modal title="New task" onClose={onClose}>
       <form
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-5"
         onSubmit={submit({
           projectId,
           title: title.trim(),
@@ -302,15 +330,31 @@ export function CreateTaskModal({
             .filter(Boolean),
         })}
       >
-        <Field label="Title">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Map VMS sub-workflow calls"
-            autoFocus
-          />
-        </Field>
-        <div className="grid2">
+        <div className="flex flex-col gap-3">
+          <Field label="Title">
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Map VMS sub-workflow calls"
+              autoFocus
+            />
+          </Field>
+          <Field label="Brief" hint="What done looks like. Names only for credentials.">
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} />
+          </Field>
+          <Field
+            label="Expected outputs"
+            hint="File names the run must produce, comma-separated. Leave empty to keep whatever the teammate writes."
+          >
+            <input
+              value={outputs}
+              onChange={(e) => setOutputs(e.target.value)}
+              placeholder="vms-architecture.md, handover.md"
+              className="mono"
+            />
+          </Field>
+        </div>
+        <div className="form-group">
           <Field label="Project">
             <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
               {data.projects.map((p) => (
@@ -320,54 +364,24 @@ export function CreateTaskModal({
               ))}
             </select>
           </Field>
-          <Field label="Department">
-            <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-              <option value="">None</option>
-              {data.departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </Field>
+          {data.departments.length > 0 ? (
+            <div className="grid2">
+              <Field label="Department">
+                <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+                  <option value="">None</option>
+                  {data.departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {assigneeField}
+            </div>
+          ) : (
+            assigneeField
+          )}
         </div>
-        <Field label="Assignee">
-          <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-            <option value="">Unassigned</option>
-            <optgroup label="Teammates">
-              {data.teammates.map((t) => (
-                <option key={t.id} value={`teammate:${t.id}`}>
-                  {t.name} · {t.role}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="People">
-              {data.members.map((m) => (
-                <option key={m.userId} value={`user:${m.userId}`}>
-                  {m.name}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </Field>
-        <Field label="Brief" hint="What done looks like. Names only for credentials.">
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            style={{ minHeight: 90 }}
-          />
-        </Field>
-        <Field
-          label="Expected outputs"
-          hint="File names the run must produce, comma-separated. Leave empty to keep whatever the teammate writes."
-        >
-          <input
-            value={outputs}
-            onChange={(e) => setOutputs(e.target.value)}
-            placeholder="vms-architecture.md, handover.md"
-            className="mono"
-          />
-        </Field>
         {data.projects.length === 0 ? (
           <span className="hint" style={{ color: "var(--bad)" }}>
             Open a project first.
@@ -447,82 +461,89 @@ export function NewGoalModal({
     <Modal title="New goal" onClose={onClose}>
       {phase === "input" ? (
         <form className="flex flex-col gap-3" onSubmit={submit}>
-          <Field label="Tell Peter what you want done">
+          <Field label="Tell Peter what you want done" className="lead-field">
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="e.g. Map every downstream process of the VMS workflow and give me diagrams with notes"
-              style={{ minHeight: 96 }}
               autoFocus
             />
           </Field>
-          <div className="grid2">
-            <Field label="Project" hint="Its tasks land on that project's board.">
-              <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                <option value="">A new project</option>
-                {data.projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Department" hint="Its lead plans and watches the goal. Leave it to Peter to route.">
-              <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-                <option value="">Let Peter route it</option>
-                {data.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-          {project ? (
-            <span className="hint">
-              {project.repoUrl ? (
-                <>
-                  {project.name} works on <span className="mono">{project.repoUrl}</span> (
-                  <span className="mono">{project.defaultBranch}</span>): Peter plans changes to its code, and
-                  each approved change opens a pull request.
-                </>
-              ) : (
-                `${project.name} has no repository, so the goal delivers files.`
-              )}
-            </span>
-          ) : (
+          <div className="form-group">
+            <div className="grid2">
+              <Field label="Project" hint="Its tasks land on that project's board.">
+                <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                  <option value="">A new project</option>
+                  {data.projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                label="Department"
+                hint="Its lead plans and watches the goal. Leave it to Peter to route."
+              >
+                <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+                  <option value="">Let Peter route it</option>
+                  {data.departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            {project ? (
+              <span className="hint">
+                {project.repoUrl ? (
+                  <>
+                    {project.name} works on <span className="mono">{project.repoUrl}</span> (
+                    <span className="mono">{project.defaultBranch}</span>): Peter plans changes to its code,
+                    and each approved change opens a pull request.
+                  </>
+                ) : (
+                  `${project.name} has no repository, so the goal delivers files.`
+                )}
+              </span>
+            ) : (
+              <div className="grid2">
+                <Field
+                  label="Repository (optional)"
+                  hint="Peter plans changes to its code, and each approved change opens a pull request. Without one, the goal delivers files."
+                >
+                  <input
+                    value={repoUrl}
+                    onChange={(e) => setRepoUrl(e.target.value)}
+                    placeholder="https://github.com/acme/app"
+                    className="mono"
+                  />
+                </Field>
+                <Field label="Branch" hint="Where its pull requests go.">
+                  <input
+                    value={branch}
+                    onChange={(e) => setBranch(e.target.value)}
+                    placeholder="main"
+                    className="mono"
+                    disabled={!repoUrl.trim()}
+                  />
+                </Field>
+              </div>
+            )}
             <div className="grid2">
               <Field
-                label="Repository (optional)"
-                hint="Peter plans changes to its code, and each approved change opens a pull request. Without one, the goal delivers files."
+                label="Token cap (optional)"
+                hint="A lifetime budget for the goal; runs stop at the cap."
               >
                 <input
-                  value={repoUrl}
-                  onChange={(e) => setRepoUrl(e.target.value)}
-                  placeholder="https://github.com/acme/app"
+                  value={tokens}
+                  onChange={(e) => setTokens(e.target.value.replace(/[^\d]/g, ""))}
+                  placeholder="2000000"
                   className="mono"
-                />
-              </Field>
-              <Field label="Branch" hint="Where its pull requests go.">
-                <input
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                  placeholder="main"
-                  className="mono"
-                  disabled={!repoUrl.trim()}
                 />
               </Field>
             </div>
-          )}
-          <div className="grid2">
-            <Field label="Token cap (optional)" hint="A lifetime budget for the goal; runs stop at the cap.">
-              <input
-                value={tokens}
-                onChange={(e) => setTokens(e.target.value.replace(/[^\d]/g, ""))}
-                placeholder="2000000"
-                className="mono"
-              />
-            </Field>
           </div>
           <Footer
             onClose={onClose}
@@ -573,7 +594,7 @@ export function NewGoalModal({
               );
             })}
           </div>
-          <div className="flex justify-end gap-2">
+          <div className="modal-foot flex justify-end gap-2">
             <Button type="button" onClick={onClose}>
               Close
             </Button>
@@ -587,7 +608,7 @@ export function NewGoalModal({
           <span className="text-[13px] text-ink-2">
             {goal?.attention ?? "Peter could not plan this goal."}
           </span>
-          <div className="flex justify-end">
+          <div className="modal-foot flex justify-end">
             <Button type="button" variant="primary" onClick={onClose}>
               Close
             </Button>
@@ -628,7 +649,7 @@ export function DesignCompanyModal({
             His model can take a few minutes over a whole company. You can close this: the draft appears under
             Peter proposes on the Company page when it is ready, and nothing is created until you accept it.
           </span>
-          <div className="flex justify-end">
+          <div className="modal-foot flex justify-end">
             <Button type="button" onClick={onClose}>
               Close
             </Button>
@@ -658,6 +679,9 @@ export function DesignCompanyModal({
 /** A template on an engine nobody can pick (OpenCode) hires onto Claude Code instead. */
 const engineOf = (t: TeammateTemplate) => (PICKABLE_ENGINES.includes(t.engine) ? t.engine : "claude_code");
 
+/** The Blank tile's value in the template choice; no template id looks like it. */
+const BLANK = "__blank";
+
 export function HireTeammateModal({
   templates,
   onClose,
@@ -675,14 +699,20 @@ export function HireTeammateModal({
   const [model, setModel] = useState(tpl?.model ?? DEFAULT_MODEL);
   const { busy, submit } = useSubmit(onCreate);
   useEffect(() => {
-    if (!tpl) return;
+    if (!tpl) {
+      setName("");
+      setRole("");
+      setEngine("claude_code");
+      setModel(DEFAULT_MODEL);
+      return;
+    }
     setName(tpl.name);
     setRole(tpl.role);
     setEngine(engineOf(tpl));
     setModel(tpl.model);
   }, [tpl]);
   return (
-    <Modal title="Hire from template" onClose={onClose}>
+    <Modal title="Hire from template" onClose={onClose} className="wide">
       <form
         className="flex flex-col gap-3"
         onSubmit={submit({
@@ -696,15 +726,37 @@ export function HireTeammateModal({
         })}
       >
         <Field label="Template">
-          <select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} · {t.role}
-              </option>
-            ))}
-            <option value="">Blank</option>
-          </select>
+          <ChoiceTiles
+            label="Template"
+            className="tpl-grid"
+            value={templateId || BLANK}
+            onChange={(v) => setTemplateId(v === BLANK ? "" : v)}
+            options={[
+              ...templates.map((t) => ({
+                value: t.id,
+                label: (
+                  <>
+                    <Avatar name={t.name} size="m" />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-[13px] font-semibold">{t.name}</span>
+                      <span className="truncate text-[12px] font-normal text-muted">{t.role}</span>
+                    </span>
+                  </>
+                ),
+              })),
+              {
+                value: BLANK,
+                label: (
+                  <>
+                    <Plus size={16} aria-hidden="true" />
+                    Blank
+                  </>
+                ),
+              },
+            ]}
+          />
         </Field>
+        {tpl ? <div className="card p-3 text-[13px] leading-relaxed text-ink-2">{tpl.personaMd}</div> : null}
         <div className="grid2">
           <Field label="Name" hint="Unique per company. Cody, Cody 2, Cody 3 all work.">
             <input value={name} onChange={(e) => setName(e.target.value)} />
@@ -727,7 +779,6 @@ export function HireTeammateModal({
             <input value={model} onChange={(e) => setModel(e.target.value)} className="mono" />
           </Field>
         </div>
-        {tpl ? <div className="card p-3 text-[13px] leading-relaxed text-ink-2">{tpl.personaMd}</div> : null}
         <span className="hint">
           A teammate is a persona and a permission set. Seat them in a department afterwards.
         </span>

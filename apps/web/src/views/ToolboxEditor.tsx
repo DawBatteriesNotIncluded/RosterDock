@@ -69,20 +69,14 @@ function IconChoice({
         aria-pressed={active}
         disabled={disabled}
         onClick={() => onChange(value)}
-        className="flex h-6 w-6 items-center justify-center rounded-[5px]"
-        style={{
-          color: active ? (value ? "var(--accent-ink)" : "var(--bad-ink)") : "var(--muted)",
-          background: active ? "var(--surface-2)" : "transparent",
-          border: `1px solid ${active ? "var(--border)" : "transparent"}`,
-          opacity: disabled ? 0.5 : 1,
-        }}
+        className="seg"
       >
         {icon}
       </button>
     </Tip>
   );
   return (
-    <span className="flex items-center gap-0.5">
+    <span className="segs sm icon-pair">
       {btn(on, allowText, allowIcon === "check" ? <Check size={13} /> : <Hand size={13} />, true)}
       {btn(!on, neverText, <Ban size={13} />, false)}
     </span>
@@ -94,17 +88,20 @@ function ToolGroup({
   tools,
   write,
   grant,
+  defaultOpen,
   onChange,
 }: {
   title: string;
   tools: Tool[];
   write: boolean;
   grant: Grant;
+  /** Open at first: a connection granted shows its tools; one not granted shows its group headers only. */
+  defaultOpen: boolean;
   onChange(names: string[], on: boolean): void;
 }) {
   const live = tools.filter((t) => !t.off);
   const on = live.filter((t) => toolGrantedBy(grant, t)).length;
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(defaultOpen);
   const allowText = write ? "Needs approval" : "Always allow";
   const groupValue = on === 0 ? "never" : on === live.length ? "allow" : "some";
   return (
@@ -112,7 +109,7 @@ function ToolGroup({
       <div className="flex items-center gap-2 py-1.5">
         <button
           type="button"
-          className="flex items-center gap-1.5 text-[13px] font-semibold"
+          className="group-toggle flex items-center gap-1.5 text-[13px] font-semibold"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
@@ -129,8 +126,7 @@ function ToolGroup({
               e.target.value === "allow",
             )
           }
-          className="ml-auto"
-          style={{ fontSize: 12, padding: "3px 6px" }}
+          className="select sm ml-auto"
         >
           <option value="allow">{allowText}</option>
           {groupValue === "some" ? <option value="some">{`${on} of ${live.length}`}</option> : null}
@@ -146,16 +142,20 @@ function ToolGroup({
                 className="flex items-center gap-2 border-t border-border py-1.5 pl-5 text-[12px]"
                 title={t.description || t.name}
               >
-                <span className="mono" style={{ textDecoration: t.off ? "line-through" : undefined }}>
+                <span
+                  className="mono min-w-0 truncate"
+                  style={{ textDecoration: t.off ? "line-through" : undefined }}
+                >
                   {t.name}
                 </span>
                 {t.description ? (
-                  <span className="truncate text-muted" style={{ maxWidth: 420 }}>
+                  // A zero basis: the description, not the name, gives up the room in a narrow row.
+                  <span className="min-w-0 flex-1 truncate text-muted" style={{ maxWidth: 420 }}>
                     {t.description}
                   </span>
                 ) : null}
                 {t.off ? <span className="text-muted">switched off in Settings</span> : null}
-                <span className="ml-auto">
+                <span className="ml-auto shrink-0">
                   <IconChoice
                     on={granted}
                     allowIcon={write ? "hand" : "check"}
@@ -198,7 +198,7 @@ export function ConnectionGrant({
   return (
     <div className="flex flex-col rounded-[8px] border border-border px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="mono text-[13px] font-semibold">{c.name}</span>
+        <span className="mono text-[14px] font-semibold">{c.name}</span>
         <span className="text-[12px] text-muted">
           {summary}
           {!c.enabled ? " · switched off in Settings" : ""}
@@ -210,8 +210,7 @@ export function ConnectionGrant({
             value={grant.mode}
             aria-label={`${c.name} mode`}
             onChange={(e) => onChange({ mode: e.target.value as ToolMode, picked: null })}
-            className="ml-auto"
-            style={{ fontSize: 12, padding: "3px 6px" }}
+            className="select sm ml-auto"
           >
             <option value="off">Off</option>
             <option value="read">Read only</option>
@@ -233,6 +232,7 @@ export function ConnectionGrant({
               tools={reads}
               write={false}
               grant={grant}
+              defaultOpen={grant.mode !== "off"}
               onChange={(names, on) => onChange(nextGrant(grant, c.tools, names, on))}
             />
           ) : null}
@@ -242,6 +242,7 @@ export function ConnectionGrant({
               tools={writes}
               write
               grant={grant}
+              defaultOpen={grant.mode !== "off"}
               onChange={(names, on) => onChange(nextGrant(grant, c.tools, names, on))}
             />
           ) : null}

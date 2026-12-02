@@ -19,6 +19,7 @@ import {
   connectorForm,
   connectorProblem,
   connectorRequest,
+  createdLine,
   draftedHow,
   grantLine,
   leftForSignIn,
@@ -333,6 +334,11 @@ describe("setting up a new company: its rules", () => {
     expect(notConnected(draftFixtures[0]!)).toEqual(["xero"]);
   });
 
+  it("says what accepting a draft made, counting one of a thing as one", () => {
+    expect(createdLine(3, 8)).toBe("Created 3 departments and 8 teammates.");
+    expect(createdLine(1, 1)).toBe("Created 1 department and 1 teammate.");
+  });
+
   it("says when Peter drafted by his rules instead of with a model, and why", () => {
     expect(draftedHow("model:claude-opus-5-5")).toBeNull();
     expect(draftedHow("heuristic")).toBe(
@@ -618,8 +624,8 @@ describe("setting up a new company: its pages", () => {
     expect(html.match(/not available here/g)).toHaveLength(2);
     expect(html).toContain("no ANTHROPIC_API_KEY on the board");
     expect(html).toContain("No model (plans by role)");
-    expect(html.match(/type="radio"/g)).toHaveLength(5);
-    expect(html).toMatch(/<input[^>]*type="radio"[^>]*checked=""/);
+    expect(html.match(/role="radio"/g)).toHaveLength(5);
+    expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
     // A company's own accounts are Settings, Models as it is, and the step says they are not used yet.
     expect(html).toContain("Your own model accounts");
     expect(html).toContain("the providers panel");

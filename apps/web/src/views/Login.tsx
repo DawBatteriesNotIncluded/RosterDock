@@ -3,7 +3,7 @@
 // appears only when the board runs with ROSTERDOCK_DEV_LOGIN=1.
 import { useState, type FormEvent } from "react";
 import type { AuthProviders } from "../api/types.ts";
-import { Button, Field } from "../components/ui.tsx";
+import { Button, Field, FormError } from "../components/ui.tsx";
 
 const ERROR_TEXT: Record<string, string> = {
   denied: "You cancelled the sign-in at the identity provider.",
@@ -19,28 +19,29 @@ export function loginErrorText(code: string | null): string | null {
   return ERROR_TEXT[code] ?? "Sign-in failed. Try again.";
 }
 
+/** The product's mark and name, then what this page is for as its heading. */
 function Brand({ subtitle }: { subtitle: string }) {
   return (
-    <div className="flex items-center gap-3">
-      <span className="brand-mark">
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        >
-          <path d="M4 6h16" />
-          <path d="M4 12h10" />
-          <path d="M4 18h7" />
-        </svg>
-      </span>
-      <div className="flex flex-col">
-        <span className="text-[16px] font-semibold">RosterDock</span>
-        <span className="text-[12px] text-muted">{subtitle}</span>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <span className="brand-mark">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          >
+            <path d="M4 6h16" />
+            <path d="M4 12h10" />
+            <path d="M4 18h7" />
+          </svg>
+        </span>
+        <span className="text-[14px] font-semibold">RosterDock</span>
       </div>
+      <h1 className="m-0 text-[20px] font-semibold leading-7 tracking-[-0.01em]">{subtitle}</h1>
     </div>
   );
 }
@@ -78,11 +79,7 @@ export function LoginView({
         <Brand
           subtitle={oidc ? "Sign in to your company" : devLogin ? "Local development sign-in" : "Sign in"}
         />
-        {errorText ? (
-          <div className="note" role="alert" style={{ borderColor: "var(--bad)" }}>
-            {errorText}
-          </div>
-        ) : null}
+        {errorText ? <FormError>{errorText}</FormError> : null}
         {providers === null ? <span className="hint">Checking how to sign you in…</span> : null}
         {oidc ? (
           <a className="btn primary block text-center" href={oidc.startUrl}>
@@ -113,10 +110,14 @@ export function LoginView({
           </form>
         ) : null}
         {providers && !oidc && !devLogin ? (
-          <span className="hint">
-            No way to sign in is configured. An operator sets ROSTERDOCK_OIDC_ISSUER and
-            ROSTERDOCK_OIDC_CLIENT_ID on the board (docs/install.md).
-          </span>
+          <div className="note">
+            <span>
+              No way to sign in is configured. An operator sets{" "}
+              <span className="mono text-[12px]">ROSTERDOCK_OIDC_ISSUER</span> and{" "}
+              <span className="mono text-[12px]">ROSTERDOCK_OIDC_CLIENT_ID</span> on the board
+              (docs/install.md).
+            </span>
+          </div>
         ) : null}
       </div>
     </div>

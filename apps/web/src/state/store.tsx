@@ -82,9 +82,13 @@ export function showToast(message: string, tone: "ok" | "bad" = "ok"): void {
   if (!host) return;
   const el = document.createElement("div");
   el.className = `toast ${tone === "bad" ? "bad" : ""}`;
+  // An error interrupts a screen reader; the rest wait their turn (the host is a polite live region).
+  if (tone === "bad") el.setAttribute("role", "alert");
   el.textContent = message;
   host.appendChild(el);
-  setTimeout(() => el.remove(), 2800);
+  // Long enough to read: about 60ms a character, at least 4s (6s for an error), at most 10s.
+  const ms = Math.min(10000, Math.max(tone === "bad" ? 6000 : 4000, message.length * 60));
+  setTimeout(() => el.remove(), ms);
 }
 
 export function AppProvider({ client, children }: { client: Client; children: ReactNode }) {
