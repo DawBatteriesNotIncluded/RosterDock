@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 552" role="img" aria-labelledby="t d">
+  <title id="t">How RosterDock fits together</title>
+  <desc id="d">You use the web app, which talks to the board. The board owns all state and events in Postgres, runs Peter, reviews and approvals, and is the only part that calls your tools and git hosts: reads go straight through, a write waits until you approve it, and you merge the pull request. Workers claim runs from the board, run each teammate's engine and call the model.</desc>
+  <style>
+    svg {
+      --ground: #f6f5f2; --surface: #ffffff; --surface-2: #fbfaf8; --border: #e6e3dc; --ink: #1c1b19;
+      --muted: #6b675f; --accent-soft: #e2f1ea; --accent-ink: #1f6b52; --warn-soft: #fbf1dd;
+      --warn-ink: #8a5a0e; --warn-line: #f0dcb0; --info-soft: #e3e8fa; --info-ink: #2f4bb5;
+      font-family: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      svg {
+        --ground: #141513; --surface: #1e1f1c; --surface-2: #1a1b18; --border: #2c2e29; --ink: #ecebe6;
+        --muted: #9a9d95; --accent-soft: #1b3a2e; --accent-ink: #8fdcb8; --warn-soft: #3a2f16;
+        --warn-ink: #f0d08a; --warn-line: #5a4720; --info-soft: #1f2640; --info-ink: #b6c3f2;
+      }
+    }
+    .ground { fill: var(--ground); stroke: var(--border); }
+    .card { fill: var(--surface); stroke: var(--border); }
+    .chip { fill: var(--surface-2); stroke: var(--border); }
+    .next { fill: none; stroke: var(--muted); stroke-dasharray: 4 4; }
+    .work { fill: var(--accent-soft); }
+    .needs { fill: var(--warn-soft); stroke: var(--warn-line); }
+    .review { fill: var(--info-soft); }
+    .h { fill: var(--ink); font-size: 15px; font-weight: 600; }
+    .h2 { fill: var(--ink); font-size: 13px; font-weight: 600; }
+    .p { fill: var(--muted); font-size: 12px; }
+    .s { fill: var(--muted); font-size: 11px; }
+    .mono { font-family: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; }
+    .work-ink { fill: var(--accent-ink); }
+    .needs-ink { fill: var(--warn-ink); }
+    .review-ink { fill: var(--info-ink); }
+    .line { fill: none; stroke: var(--muted); stroke-width: 1.5; marker-end: url(#arrow); }
+    .head { fill: var(--muted); }
+    .mid { text-anchor: middle; }
+    .end { text-anchor: end; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto">
+      <path class="head" d="M0 0 8 4 0 8z" />
+    </marker>
+  </defs>
+
+  <rect class="ground" x="0.5" y="0.5" width="1119" height="551" rx="12" />
+
+  <!-- You and the web app -->
+  <rect class="card" x="32" y="40" width="140" height="72" rx="8" />
+  <text class="h" x="48" y="69">You</text>
+  <text class="p" x="48" y="91">in a browser</text>
+  <path class="line" d="M172 76H219" />
+  <rect class="card" x="220" y="40" width="132" height="72" rx="8" />
+  <text class="h" x="236" y="69">Web</text>
+  <text class="p" x="236" y="91">the app you see</text>
+  <path class="line" d="M352 76H399" />
+  <text class="s mono mid" x="375" y="66">/api</text>
+
+  <rect class="needs" x="32" y="136" width="320" height="60" rx="8" />
+  <text class="h2 needs-ink" x="48" y="161">Needs you</text>
+  <text class="s needs-ink" x="48" y="181">to approve a live write, and to merge</text>
+
+  <!-- The board -->
+  <rect class="card" x="400" y="40" width="340" height="236" rx="8" />
+  <text class="h" x="416" y="69">Board</text>
+  <text class="p" x="416" y="91">Owns state and events; alone calls your tools.</text>
+  <rect class="chip" x="416" y="124" width="146" height="58" rx="6" />
+  <text class="h2" x="428" y="148">Peter</text>
+  <text class="s" x="428" y="166">plans and re-plans</text>
+  <rect class="review" x="578" y="124" width="146" height="58" rx="6" />
+  <text class="h2 review-ink" x="590" y="148">Reviews</text>
+  <text class="s review-ink" x="590" y="166">hunk by hunk</text>
+  <rect class="chip" x="416" y="198" width="146" height="58" rx="6" />
+  <text class="h2" x="428" y="222">Toolboxes</text>
+  <text class="s" x="428" y="240">policy on every call</text>
+  <rect class="needs" x="578" y="198" width="146" height="58" rx="6" />
+  <text class="h2 needs-ink" x="590" y="222">Approvals</text>
+  <text class="s needs-ink" x="590" y="240">exact bytes, hashed</text>
+
+  <!-- What the board reaches -->
+  <path class="line" d="M740 64H871" />
+  <text class="s mid" x="806" y="56">reads</text>
+  <rect class="needs" x="750" y="94" width="112" height="22" rx="11" />
+  <text class="s needs-ink mid" x="806" y="109">after you approve</text>
+  <path class="line" d="M740 126H871" />
+  <text class="s mid" x="806" y="142">writes</text>
+  <rect class="card" x="872" y="40" width="216" height="108" rx="8" />
+  <text class="h" x="888" y="69">Your tools</text>
+  <text class="p" x="888" y="91">MCP servers, OpenAPI services</text>
+  <text class="s" x="888" y="124">credentials by name, never shown</text>
+
+  <path class="line" d="M740 214H871" />
+  <text class="s mid" x="806" y="206">pull request</text>
+  <rect class="card" x="872" y="176" width="216" height="76" rx="8" />
+  <text class="h" x="888" y="205">Git hosts</text>
+  <text class="p" x="888" y="227">GitHub, GitLab</text>
+  <rect class="needs" x="996" y="190" width="78" height="22" rx="11" />
+  <text class="s needs-ink mid" x="1035" y="205">you merge</text>
+
+  <!-- Postgres -->
+  <path class="line" d="M400 236H206V391" />
+  <text class="s" x="216" y="316">state, events</text>
+  <rect class="card" x="96" y="392" width="220" height="84" rx="8" />
+  <text class="h" x="112" y="421">Postgres</text>
+  <text class="p" x="112" y="443">every row, the event stream,</text>
+  <text class="p" x="112" y="460">the run queue</text>
+
+  <!-- Workers -->
+  <path class="line" d="M520 276V355" />
+  <text class="s end" x="510" y="320">runs to claim</text>
+  <path class="line" d="M620 356V277" />
+  <text class="s" x="630" y="320">events, files, tool requests</text>
+  <path class="line" d="M400 434H317" />
+  <text class="s mid" x="358" y="426">queue</text>
+  <rect class="card" x="400" y="356" width="340" height="156" rx="8" />
+  <text class="h" x="416" y="385">Workers</text>
+  <text class="p" x="416" y="407">Run each teammate's engine, headless.</text>
+  <rect class="work" x="416" y="440" width="98" height="52" rx="6" />
+  <text class="h2 work-ink mid" x="465" y="471">Claude Code</text>
+  <rect class="work" x="522" y="440" width="98" height="52" rx="6" />
+  <text class="h2 work-ink mid" x="571" y="471">Codex</text>
+  <rect class="work" x="628" y="440" width="98" height="52" rx="6" />
+  <text class="h2 work-ink mid" x="677" y="463">Stub</text>
+  <text class="s work-ink mid" x="677" y="480">no model</text>
+
+  <!-- Models -->
+  <path class="line" d="M740 434H871" />
+  <text class="s mid" x="806" y="426">model calls</text>
+  <rect class="card" x="872" y="356" width="216" height="156" rx="8" />
+  <text class="h" x="888" y="385">Models</text>
+  <text class="p" x="888" y="408">Claude, through Claude Code</text>
+  <text class="p" x="888" y="427">OpenAI, through Codex</text>
+  <rect class="next" x="888" y="444" width="184" height="50" rx="6" />
+  <text class="s" x="900" y="464">Next: a company's own providers,</text>
+  <text class="s" x="900" y="481">local models included</text>
+</svg>

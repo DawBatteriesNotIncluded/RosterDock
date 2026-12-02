@@ -169,16 +169,10 @@ deletes the data.
 
 ## How it fits together
 
-```text
-browser ──▶ web ──/api──▶ board ──────▶ connections (MCP, OpenAPI), git hosts, webhooks
-                          ▲   │
-            claim runs,   │   │ state, events
-            events, files │   ▼
-                       workers ──────▶ Postgres (every row, the events, the run queue)
-                          │
-                          ▼
-                      model API
-```
+![How RosterDock fits together: you use the web app, which talks to the board. The board owns state and
+events in Postgres, runs Peter, reviews and approvals, and alone calls your tools and git hosts: reads go
+through, a write waits for your approval, and you merge the pull request. Workers claim runs, run each
+teammate's engine and call the model](docs/images/how-it-fits.svg)
 
 - **board** (`apps/board`): owns state and events, runs Peter, reviews and approvals; alone calls connections.
 - **web** (`apps/web`): the React app; nginx proxies `/api` to the board.
@@ -203,6 +197,20 @@ Peter needs nothing either: without a model he plans by role (research, requirem
 `ANTHROPIC_API_KEY` on the board, or a signed-in `claude` or `codex` CLI where the board runs, he plans
 with a model; each company picks his engine on his page under Teammates, as for every teammate. Settings >
 Models lists what the board has, and whether each CLI is signed in.
+
+### Any model
+
+RosterDock is built not to depend on one model vendor. What runs today, and what is next:
+
+|           | Today                                                                                                             | Next                                                                                                                                                               |
+| --------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Teammates | Claude models through Claude Code, OpenAI models through Codex, on the sign-ins or keys of whoever runs the board | Each company's own providers: Anthropic, OpenAI, Azure OpenAI, Amazon Bedrock, or any server that speaks OpenAI's API, local ones included (Ollama, vLLM, LiteLLM) |
+| Peter     | An Anthropic API key, or a signed-in `claude` or `codex` CLI                                                      | The same providers                                                                                                                                                 |
+
+A company can already keep those providers under Settings > Models, each with a key that enters once and is
+never shown again; runs do not use them yet ([Company model providers](docs/operator.md#company-model-providers)).
+When they do, a company's key stays on the board: an engine reaches its provider through a gateway there, and
+no key reaches a worker.
 
 The worker image built from `apps/worker/Dockerfile` carries Codex; Claude Code's licence keeps it out of
 public images ([Engines on the worker](docs/install.md#engines-on-the-worker)).
