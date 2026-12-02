@@ -10,6 +10,8 @@ import { ModelsPanel } from "../views/ModelsPanel.tsx";
 import { plannerChoice, plannerOf } from "../views/TeammatesView.tsx";
 import {
   addConnector,
+  addOwnApi,
+  addOwnServer,
   askPeterAgain,
   createdLine,
   leftForSignIn,
@@ -20,7 +22,15 @@ import {
   type SetupBoard,
   type SetupStep,
 } from "./setup.ts";
-import { ModelsStep, NameStep, PurposeStep, SetupFrame, TeamStep, ToolsStep } from "./SetupSteps.tsx";
+import {
+  ModelsStep,
+  NameStep,
+  OwnToolForms,
+  PurposeStep,
+  SetupFrame,
+  TeamStep,
+  ToolsStep,
+} from "./SetupSteps.tsx";
 
 /** Why a call failed, for the place it was asked from. */
 const why = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -125,6 +135,7 @@ export function SetupPage({
     setSecret: (name, value) => client.setSecret(cid, name, value),
     checkConnection: (id) => client.checkConnection(cid, id),
     discoverConnection: (id) => client.discoverConnection(cid, id),
+    createOpenApiConnection: (input) => client.createOpenApiConnection(cid, input),
     proposeOrg: () => client.proposeOrg(cid),
     rejectDraft: (id) => client.rejectDraft(cid, id),
   };
@@ -186,6 +197,35 @@ export function SetupPage({
             leftForSignIn(cid);
             window.location.assign(consent);
           })
+        }
+        ownForms={
+          <OwnToolForms
+            features={features}
+            onAddServer={async (input) => {
+              const done = await addOwnServer(board, input);
+              await refresh();
+              return done;
+            }}
+            onAddApi={async (input) => {
+              const done = await addOwnApi(board, input);
+              await refresh();
+              return done;
+            }}
+            onPreview={(spec) => client.previewOpenApi(cid, spec)}
+            // The one value the board takes: under its name, write-only, and only where it keeps values.
+            {...(features.oauth
+              ? {
+                  onSetSecret: async (name: string, value: string) => {
+                    try {
+                      await run(() => client.setSecret(cid, name, value));
+                      return true;
+                    } catch {
+                      return false;
+                    }
+                  },
+                }
+              : {})}
+          />
         }
         onBack={() => go(back ?? "purpose")}
         onContinue={() => go("models")}

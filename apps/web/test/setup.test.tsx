@@ -6,6 +6,7 @@ import type { CatalogEntry, Connection, Draft, Features, PlannerInfo } from "../
 import {
   ModelsStep,
   NameStep,
+  OwnToolForms,
   PurposeStep,
   SetupBanner,
   SetupFrame,
@@ -14,6 +15,8 @@ import {
 } from "../src/setup/SetupSteps.tsx";
 import {
   addConnector,
+  addOwnApi,
+  addOwnServer,
   askPeterAgain,
   connectorAsk,
   connectorForm,
@@ -25,6 +28,7 @@ import {
   leftForSignIn,
   markSetup,
   notConnected,
+  ownConnections,
   plannerPreview,
   resumesAfterSignIn,
   secretNameFor,
@@ -201,7 +205,7 @@ describe("setting up a new company: its rules", () => {
     expect(connectorAsk(xero, store).blocked).toBeNull();
     // An API described by a file is added where the file can be read.
     expect(connectorAsk(entry({ kind: "openapi" }), store).blocked).toBe(
-      "Slack is added from its OpenAPI file, in Settings, Connections.",
+      "Slack is added from its OpenAPI file, under Your own, below.",
     );
   });
 
@@ -269,7 +273,7 @@ describe("setting up a new company: its rules", () => {
     );
     expect(connectorProblem(slack, { ...connectorForm(slack), tokenName: "" })).toBeNull();
     // An API described by a file is not something this board lacks: its row says where it is added.
-    expect(connectorAsk(entry({ kind: "openapi" }), store).where).toBe("In Settings");
+    expect(connectorAsk(entry({ kind: "openapi" }), store).where).toBe("Under Your own");
     expect(connectorAsk(hubspot, bare).where).toBe("Not on this board yet");
     expect(connectorAsk(slack, store).where).toBeNull();
   });
@@ -369,6 +373,7 @@ const web: Connection = {
 };
 const toolsProps = {
   connections: [],
+  ownForms: null,
   catalog,
   features: store,
   onAddWeb: done,
@@ -723,6 +728,10 @@ function fakeBoard(over: Partial<SetupBoard> = {}) {
       calls.push("discover");
       return made;
     },
+    createOpenApiConnection: async (input) => {
+      calls.push(`create api ${input.name}`);
+      return { ...connectionFixtures[1]!, name: input.name };
+    },
     proposeOrg: async () => {
       calls.push("propose");
       return draftFixtures[0]!;
@@ -822,5 +831,142 @@ describe("setting up a new company: what it asks of the board", () => {
       "say what the company is for first, or give a brief",
     );
     expect(failing.calls).toEqual([]);
+  });
+});
+
+describe("setting up a new company: tools of your own", () => {
+  const ownServer = { name: "ledger", transport: "http" as const, url: "https://mcp.ledger.example/mcp" };
+  const ownApi = {
+    name: "billing",
+    url: "https://api.billing.example",
+    spec: "{}",
+    allow: ["listInvoices"],
+  };
+
+  it("tells the connections a person added themselves from the catalog's and the web's", () => {
+    const own = { ...connectionFixtures[0]!, id: "o1", name: "ledger", catalogId: null };
+    const api = connectionFixtures[1]!;
+    const fromCatalog = connectionFixtures[0]!;
+    const renamed = { ...connectionFixtures[0]!, id: "c2", name: "crm-prod", catalogId: "hubspot" };
+    const webOne = {
+      ...connectionFixtures[0]!,
+      id: "w1",
+      name: "web",
+      catalogId: null,
+      kind: "web" as const,
+    };
+    expect(ownConnections([fromCatalog, own, api, renamed, webOne], [hubspot]).map((c) => c.name)).toEqual([
+      "ledger",
+      "crm",
+    ]);
+    // Before the catalog has loaded, nothing is called the person's own: it may yet prove to be a connector.
+    expect(ownConnections([fromCatalog, own], null)).toEqual([]);
+  });
+
+  it("adds a server of the person's own, asks whether it answers and for its tools", async () => {
+    const { board, calls } = fakeBoard();
+    expect(await addOwnServer(board, ownServer)).toEqual({ made: true, note: null });
+    expect(calls).toEqual(["create ledger", "check", "discover"]);
+  });
+
+  it("says a server is added when it does not answer yet, and that nothing was added when the board refuses", async () => {
+    const silent = {
+      ...connectionFixtures[0]!,
+      name: "ledger",
+      oauth: null,
+      lastCheck: { ...connectionFixtures[0]!.lastCheck!, ok: false, error: "connect ECONNREFUSED" },
+    };
+    const quiet = fakeBoard({ checkConnection: async () => silent });
+    expect(await addOwnServer(quiet.board, ownServer)).toEqual({
+      made: true,
+      note: "ledger is added, but it did not answer (connect ECONNREFUSED). Check it again in Settings, Connections.",
+    });
+    const refusing = fakeBoard({
+      createConnection: async () => {
+        throw new Error("a connection named ledger already exists");
+      },
+    });
+    expect(await addOwnServer(refusing.board, ownServer)).toEqual({
+      made: false,
+      note: "a connection named ledger already exists",
+    });
+    expect(refusing.calls).toEqual([]);
+  });
+
+  it("adds an API from its OpenAPI file with the operations the person allowed, and asks whether it answers", async () => {
+    const { board, calls } = fakeBoard();
+    expect(await addOwnApi(board, ownApi)).toEqual({ made: true, note: null });
+    expect(calls).toEqual(["create api billing", "check"]);
+    const refusing = fakeBoard({
+      createOpenApiConnection: async () => {
+        throw new Error("the spec has no operation listInvoices");
+      },
+    });
+    expect(await addOwnApi(refusing.board, ownApi)).toEqual({
+      made: false,
+      note: "the spec has no operation listInvoices",
+    });
+  });
+
+  it("lists what the person added and holds the forms to add more, under the catalog", () => {
+    const own = {
+      ...connectionFixtures[0]!,
+      id: "o1",
+      name: "ledger",
+      catalogId: null,
+      url: "https://mcp.ledger.example/mcp",
+      authEnvName: "LEDGER_TOKEN",
+    };
+    const html = render(
+      <ToolsStep {...toolsProps} connections={[own]} ownForms={<span>the forms of your own</span>} />,
+    );
+    expect(html.indexOf("From the catalog")).toBeLessThan(html.indexOf("Your own"));
+    expect(html).toContain("ledger");
+    expect(html).toContain("Connected, token kept as LEDGER_TOKEN");
+    expect(html).toContain("the forms of your own");
+    // The catalog no longer sends a person to Settings for a server or an API of their own.
+    expect(html).not.toContain("is added in Settings, Connections");
+    // A sign-in a server of the person's own still needs is asked for on its row.
+    const waiting = render(
+      <ToolsStep
+        {...toolsProps}
+        ownForms={null}
+        connections={[
+          {
+            ...own,
+            authEnvName: null,
+            oauth: {
+              authorizationServer: null,
+              clientId: null,
+              registered: false,
+              scopes: [],
+              clientSecretEnvName: null,
+              authorizedAt: null,
+            },
+          },
+        ]}
+      />,
+    );
+    expect(waiting).toContain("Sign in to ledger");
+  });
+
+  it("offers a server by its address or command, or an API from its OpenAPI file", () => {
+    const html = render(
+      <OwnToolForms
+        features={store}
+        onAddServer={async () => ({ made: true, note: null })}
+        onAddApi={async () => ({ made: true, note: null })}
+        onPreview={async () => ({ operations: [], errors: [] })}
+        onSetSecret={async () => true}
+      />,
+    );
+    expect(html).toContain("MCP server");
+    expect(html).toContain("OpenAPI service");
+    // The server form opens first: a name toolboxes use, where it is, and how it lets the board in.
+    expect(html).toContain("Lowercase, no spaces; toolboxes use it");
+    expect(html).toContain("https://…/mcp");
+    expect(html).toContain("Add connection");
+    // It is not the catalog's form: nothing here picks a connector.
+    expect(html).not.toContain("From the catalog");
   });
 });
