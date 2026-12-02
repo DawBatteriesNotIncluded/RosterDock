@@ -15,7 +15,17 @@ import type {
   OrgProposal,
   PlannerInfo,
 } from "../api/types.ts";
-import { Avatar, Button, Field, Pill, Thinking, Topbar } from "../components/ui.tsx";
+import {
+  Avatar,
+  Button,
+  CardHeader,
+  ChoiceTiles,
+  Field,
+  FormError,
+  Pill,
+  Thinking,
+  Topbar,
+} from "../components/ui.tsx";
 import { cn } from "../lib/cn.ts";
 import { POLICY_LABEL } from "../lib/format.ts";
 import { clientIdHint, privateFlag } from "../views/ConnectionsPanel.tsx";
@@ -104,13 +114,9 @@ export function SetupFrame({
   );
 }
 
+/** A step's head: what it asks, and a line on why, in the card head every section uses. */
 function StepHead({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{title}</h2>
-      <p className="max-w-[62ch] text-[13px] leading-[1.55] text-ink-2">{children}</p>
-    </div>
-  );
+  return <CardHeader title={title}>{children}</CardHeader>;
 }
 
 /** A step's buttons: back on the left, what moves on to the right. */
@@ -129,11 +135,7 @@ function StepFoot({ onBack, children }: { onBack?: (() => void) | undefined; chi
 }
 
 function Refusal({ children }: { children: ReactNode }) {
-  return (
-    <span className="text-[13px]" role="alert" style={{ color: "var(--bad)" }}>
-      {children}
-    </span>
-  );
+  return <FormError>{children}</FormError>;
 }
 
 /** Step 1. The only step that cannot be skipped: it makes the company, with Peter in it. */
@@ -153,7 +155,7 @@ export function NameStep({ onCreate }: { onCreate(name: string): Promise<void> }
     }
   };
   return (
-    <form className="card flex flex-col gap-4 px-[22px] py-5" onSubmit={submit}>
+    <form className="card card-pad flex flex-col gap-4" onSubmit={submit}>
       <StepHead title="What is the company called?">
         It starts with Peter, its project manager. The next steps tell him what the company is for and what it
         can reach, and he drafts the rest of the team for you to accept.
@@ -209,7 +211,7 @@ export function PurposeStep({
     }
   };
   return (
-    <form className="card flex flex-col gap-4 px-[22px] py-5" onSubmit={submit}>
+    <form className="card card-pad flex flex-col gap-4" onSubmit={submit}>
       <StepHead title={`What is ${company.name} for?`}>
         A few sentences in your own words: what it makes or does, for whom, and the work you want done first.
         Peter reads this when he drafts the team, so the departments and personas fit this company and not a
@@ -302,7 +304,7 @@ function ConnectorRow({
   return (
     <li className="flex flex-col gap-2.5 border-t border-border px-[18px] py-3 first:border-t-0">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span className="text-[14px] font-semibold">{entry.name}</span>
+        <span className="item-title">{entry.name}</span>
         <span className="text-[12px] text-muted">{entry.category}</span>
         <span className="ml-auto flex items-center gap-2">
           {connection ? (
@@ -469,7 +471,7 @@ export function ToolsStep(p: ToolsStepProps) {
   };
   return (
     <div className="flex flex-col gap-4">
-      <div className="card flex flex-col gap-4 px-[22px] py-5">
+      <div className="card card-pad flex flex-col gap-4">
         <StepHead title="What can the team reach?">
           Connect what the work needs. Peter sees what is connected and gives each teammate only the tools
           their work calls for. Reads run by themselves; anything that writes to a live system waits for you
@@ -478,7 +480,7 @@ export function ToolsStep(p: ToolsStepProps) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[8px] border border-border px-3.5 py-3">
           <Globe size={18} aria-hidden="true" className="text-muted" />
           <div className="flex min-w-[220px] flex-1 flex-col gap-0.5">
-            <span className="text-[14px] font-semibold">The web</span>
+            <span className="item-title">The web</span>
             <span className="text-[13px] text-ink-2">
               The board reads public web pages for the teammates who are given it. It only reads, and every
               page is recorded in Activity.
@@ -563,7 +565,7 @@ export function ModelsStep({
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <div className="card flex flex-col gap-4 px-[22px] py-5">
+      <div className="card card-pad flex flex-col gap-4">
         <StepHead title="What does the team think with?">
           This board&apos;s own models: the Claude Code and Codex CLIs, signed in where the board runs, and an
           Anthropic API key. Teammates run on the CLIs on the board&apos;s workers. Peter plans on the board
@@ -577,44 +579,33 @@ export function ModelsStep({
             Check again
           </Button>
         </div>
-        <div role="radiogroup" aria-label="What Peter plans with" className="flex flex-col gap-2">
-          {plannerChoices(info, via).map(([value, label]) => {
+        <ChoiceTiles
+          label="What Peter plans with"
+          value={via}
+          onChange={onPick}
+          options={plannerChoices(info, via).map(([value, label]) => {
             const option = info?.options.find((o) => o.kind === value);
-            return (
-              <label
-                key={value}
-                className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-[8px] border px-3.5 py-2.5",
-                  via === value ? "border-ink bg-surface-2" : "border-border",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="planner"
-                  className="mt-[3px]"
-                  style={{ accentColor: "var(--ink)" }}
-                  checked={via === value}
-                  onChange={() => onPick(value)}
-                />
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-[14px] font-semibold">{option?.label ?? label}</span>
-                    {option ? (
-                      <Pill tone="muted">{option.available ? "works here" : "not available here"}</Pill>
-                    ) : null}
-                  </span>
-                  <span className="hint">{plannerHint(info, value)}</span>
+            return {
+              value,
+              label: (
+                // Every tile reads the same way down: its name, whether it works here, then the detail.
+                <span className="flex min-w-0 flex-col items-start gap-1 self-start">
+                  <span className="item-title">{option?.label ?? label}</span>
+                  {option ? (
+                    <Pill tone="muted">{option.available ? "works here" : "not available here"}</Pill>
+                  ) : null}
+                  <span className="hint font-normal">{plannerHint(info, value)}</span>
                 </span>
-              </label>
-            );
+              ),
+            };
           })}
-        </div>
+        />
         <span className="hint">
           Each teammate&apos;s own model is on its page under Teammates once the team exists, Peter&apos;s
           included.
         </span>
       </div>
-      <details className="card px-[22px] py-4">
+      <details className="card card-pad">
         <summary className="cursor-pointer text-[14px] font-semibold">Your own model accounts</summary>
         <div className="flex flex-col gap-4 pt-3">
           <span className="hint">
@@ -663,7 +654,7 @@ export function DraftedTeam({ draft }: { draft: Draft }) {
       {proposal.departments.map((d) => (
         <div key={d.name} className="draft-dept" style={{ gap: 10 }}>
           <div className="row">
-            <span className="text-[14px] font-semibold">{d.name}</span>
+            <span className="item-title">{d.name}</span>
             <Pill tone="muted">{POLICY_LABEL[d.writePolicy] ?? d.writePolicy}</Pill>
           </div>
           <span className="text-[12px] text-muted">{d.policy}</span>
@@ -743,7 +734,7 @@ export function TeamStep({
   const back = stepBefore("team")!;
   return (
     <div className="flex flex-col gap-4">
-      <div className="card flex flex-col gap-4 px-[22px] py-5">
+      <div className="card card-pad flex flex-col gap-4">
         <StepHead title="Peter's draft of the team">
           Peter reads what {company.name} is for and what it has connected, and proposes its departments,
           teammates, their personas and their tools. Nothing exists until you accept it, and accepting gives

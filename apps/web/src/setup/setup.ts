@@ -294,6 +294,12 @@ export function plannerPreview(info: PlannerInfo, via: PlannerSettings["via"]): 
   return { ...info, choice: { via }, effective: effective ?? null };
 }
 
+/** What accepting a draft made, in a sentence that counts one of a thing as one. */
+export function createdLine(departments: number, teammates: number): string {
+  const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  return `Created ${count(departments, "department")} and ${count(teammates, "teammate")}.`;
+}
+
 /** The draft a set-up waits on: the newest open one that staffs the company. */
 export function setupDraft(drafts: readonly Draft[]): Draft | null {
   return (
