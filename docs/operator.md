@@ -70,6 +70,7 @@ var name in Settings) and a row in the Approvals or Company page:
 | Pull request opened for …                   | Merge it (or not) on the git host; merging is yours by design.                                                                                                                                           |
 | … carries binary files a review cannot show | Reviews: the review is a person's now. Look at the files on the run, then approve or request changes.                                                                                                    |
 | Budget alert                                | Settings: raise the budget, or leave it and let runs wait at the gate.                                                                                                                                   |
+| Peter needs you on …: the token cap … spent | The goal card, Caps: raise the cap and the goal carries on at the next pass, or stop the goal.                                                                                                           |
 | Peter proposes … / audited …                | The Company page: accept or decline the draft. Accepting grants the connected tools the draft names.                                                                                                     |
 | … runs cost 3× their usual                  | The teammate's page and their last runs; a bigger model, a bigger task, or a loop. Nothing stopped.                                                                                                      |
 
@@ -78,7 +79,15 @@ open goal gets Peter's "Needs a person" note on it instead). A teammate's blocke
 handle; a name that is no teammate here (`@manager`, someone's first name) is a person. A wait on the task's
 manager, on Peter or on a teammate that no longer exists goes to a person once `ROSTERDOCK_CHASE_BLOCKED_FOR_MS`
 (10 min) has passed, and so does a wait on a teammate who has not answered that long after Peter chased them
-(he chases once). Give the task what it asks for, then **Unblock** it: its goal carries on.
+(he chases once). Give the task what it asks for, then **Unblock** it: its goal carries on. A failed run
+that only a person can fix (a missing credential, no web access) turns the goal amber the same way, once:
+until the task is blocked anew, no later pass asks the model about it or tells you again.
+
+A goal whose own token cap is spent while tasks are still open turns amber too, once, with what it has used
+of the cap: dispatch refuses every run in it, so nothing there starts, and Peter re-plans no failed task
+there, until the cap is raised or the goal stopped. A goal already amber for something else says so once that is dealt with. A reviewer teammate who
+could not start when a review opened (a budget spent, the engine off) is started by Peter on a later pass,
+so a review never waits on a reviewer nobody started.
 
 A teammate's pull request (a merge request on GitLab) is one commit on the branch `rosterdock/task-12`,
 titled `Task 12: <the task's title>`. Its body names the round, the reviewer who approved it, the checks and
