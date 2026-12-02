@@ -259,7 +259,11 @@ function PrivateHint({
   );
 }
 
-function AddMcpForm({
+/**
+ * Add an MCP server: from the catalog, or by its URL or command. With no catalog given (a company's set-up,
+ * which lists the connectors itself) it is the form for a server of the person's own.
+ */
+export function AddMcpForm({
   catalog,
   oauthOffered,
   stdioCommands,
@@ -366,27 +370,29 @@ function AddMcpForm({
   return (
     <form className="flex flex-col gap-4" onSubmit={submit}>
       <div className="fields">
-        <Field label="From the catalog" className="catalog-field">
-          <select value={catalogId} onChange={(e) => pick(e.target.value)}>
-            <option value="">By URL or command…</option>
-            {catalog.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name} · {e.category}
-                {e.transport === "stdio" && stdioCommands
-                  ? !stdioCommands.length
-                    ? " · this board runs no commands"
-                    : stdioListed(stdioCommands, e.commandExample ?? "")
-                      ? " · runs on this board"
-                      : " · its command must be one the operator allows"
-                  : e.transport === "http" &&
-                      privateDestinations &&
-                      privateFlag(e.urlExample ?? "", privateDestinations)
-                    ? " · usually on a private address, which the operator must allow"
-                    : ""}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {catalog.length ? (
+          <Field label="From the catalog" className="catalog-field">
+            <select value={catalogId} onChange={(e) => pick(e.target.value)}>
+              <option value="">By URL or command…</option>
+              {catalog.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name} · {e.category}
+                  {e.transport === "stdio" && stdioCommands
+                    ? !stdioCommands.length
+                      ? " · this board runs no commands"
+                      : stdioListed(stdioCommands, e.commandExample ?? "")
+                        ? " · runs on this board"
+                        : " · its command must be one the operator allows"
+                    : e.transport === "http" &&
+                        privateDestinations &&
+                        privateFlag(e.urlExample ?? "", privateDestinations)
+                      ? " · usually on a private address, which the operator must allow"
+                      : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
         <Field label="Name" hint="Lowercase, no spaces; toolboxes use it: hubspot, slack">
           <input
             value={name}
@@ -507,7 +513,7 @@ function AddMcpForm({
   );
 }
 
-function AddOpenApiForm({
+export function AddOpenApiForm({
   privateDestinations,
   ownPrivateDestinations,
   onPreview,

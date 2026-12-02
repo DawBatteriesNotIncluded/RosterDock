@@ -4,7 +4,11 @@
 // board. Everything a step does is something Settings does too, and stays there afterwards.
 import { ArrowLeft, Check, Globe, KeyRound, Plug } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import type { PlannerSettings } from "@rosterdock/shared";
+import type {
+  CreateConnectionInput,
+  CreateOpenApiConnectionInput,
+  PlannerSettings,
+} from "@rosterdock/shared";
 import type {
   CatalogEntry,
   Company,
@@ -12,6 +16,7 @@ import type {
   Draft,
   DraftToolbox,
   Features,
+  OpenApiScan,
   OrgProposal,
   PlannerInfo,
 } from "../api/types.ts";
@@ -23,12 +28,19 @@ import {
   Field,
   FormError,
   Pill,
+  Segs,
   Thinking,
   Topbar,
 } from "../components/ui.tsx";
 import { cn } from "../lib/cn.ts";
 import { POLICY_LABEL } from "../lib/format.ts";
-import { clientIdHint, privateFlag } from "../views/ConnectionsPanel.tsx";
+import {
+  AddMcpForm,
+  AddOpenApiForm,
+  clientIdHint,
+  connectionSummary,
+  privateFlag,
+} from "../views/ConnectionsPanel.tsx";
 import { plannerChoices, plannerHint, plannerLine } from "../views/TeammatesView.tsx";
 import {
   connectorAsk,
@@ -37,10 +49,12 @@ import {
   draftedHow,
   grantLine,
   notConnected,
+  ownConnections,
   plannerPreview,
   secretNameFor,
   SETUP_STEPS,
   stepBefore,
+  type Added,
   type ConnectorForm,
   type SetupStep,
 } from "./setup.ts";
@@ -448,19 +462,130 @@ export interface ToolsStepProps {
   onAddWeb(): Promise<string | null>;
   onAdd(entry: CatalogEntry, form: ConnectorForm, secret: string): Promise<string | null>;
   onSignIn(connection: Connection): Promise<string | null>;
+  /** The forms that add a server or an API of the person's own (OwnToolForms, bound to the board). */
+  ownForms: ReactNode;
   onBack(): void;
   onContinue(): void;
   /** For headless rendering: the connector whose form starts open. */
   initialOpen?: string;
 }
 
-/** Step 3. The board's own web connection first, then the catalog. */
+/** A connection the person added themselves: its name, where it is, and a sign-in it still needs. */
+function OwnRow({ connection, onSignIn }: { connection: Connection; onSignIn: ToolsStepProps["onSignIn"] }) {
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  return (
+    <li className="flex flex-col gap-1.5 border-t border-border py-2.5 first:border-t-0 first:pt-0">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <span className="item-title mono">{connection.name}</span>
+        <span className="ml-auto flex items-center gap-2">
+          <span className="flex items-center gap-1.5 text-[12px] text-ink-2">
+            <Check size={13} aria-hidden="true" />
+            {connectedLine(connection)}
+          </span>
+          {connection.oauth && !connection.oauth.authorizedAt ? (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  setRefusal(await onSignIn(connection));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <KeyRound size={13} />
+              <span>Sign in to {connection.name}</span>
+            </Button>
+          ) : null}
+        </span>
+      </div>
+      <span className="text-[12px] text-muted">{connectionSummary(connection)}</span>
+      {refusal ? <Refusal>{refusal}</Refusal> : null}
+    </li>
+  );
+}
+
+/**
+ * The forms for a tool of the person's own, as Settings, Connections has them: an MCP server by its address
+ * (or a command the board's operator allows), or an API from its OpenAPI file with the operations to allow.
+ */
+export function OwnToolForms({
+  features,
+  onAddServer,
+  onAddApi,
+  onPreview,
+  onSetSecret,
+}: {
+  features: Features;
+  onAddServer(input: CreateConnectionInput): Promise<Added>;
+  onAddApi(input: CreateOpenApiConnectionInput): Promise<Added>;
+  onPreview(spec: string): Promise<OpenApiScan>;
+  /** Sets a pasted value under its name; absent where the board keeps no values. */
+  onSetSecret?: ((name: string, value: string) => Promise<boolean>) | undefined;
+}) {
+  const [kind, setKind] = useState<"mcp" | "openapi">("mcp");
+  const [note, setNote] = useState<string | null>(null);
+  /** Run an add, say what it came to, and tell the form whether to clear. */
+  const add = async (fn: () => Promise<Added>): Promise<boolean> => {
+    const done = await fn();
+    setNote(done.note);
+    return done.made;
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Above the forms, next to the list it is about: why the last one was not added, or is not answering. */}
+      {note ? <Refusal>{note}</Refusal> : null}
+      <Segs
+        label="Kind"
+        value={kind}
+        onChange={(next) => {
+          setKind(next);
+          setNote(null);
+        }}
+        options={[
+          { value: "mcp", label: "MCP server" },
+          { value: "openapi", label: "OpenAPI service" },
+        ]}
+      />
+      {kind === "mcp" ? (
+        <AddMcpForm
+          catalog={[]}
+          oauthOffered={features.oauth}
+          {...(features.stdioCommands ? { stdioCommands: features.stdioCommands } : {})}
+          {...(features.privateDestinations ? { privateDestinations: features.privateDestinations } : {})}
+          {...(features.companyPrivateDestinations
+            ? { ownPrivateDestinations: features.companyPrivateDestinations }
+            : {})}
+          onCreate={(input) => add(() => onAddServer(input))}
+          {...(onSetSecret ? { onSetSecret } : {})}
+        />
+      ) : (
+        <AddOpenApiForm
+          {...(features.privateDestinations ? { privateDestinations: features.privateDestinations } : {})}
+          {...(features.companyPrivateDestinations
+            ? { ownPrivateDestinations: features.companyPrivateDestinations }
+            : {})}
+          onPreview={onPreview}
+          onCreate={(input) => add(() => onAddApi(input))}
+          {...(onSetSecret ? { onSetSecret } : {})}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Step 3. The board's own web connection first, then the catalog, then tools of the person's own. */
 export function ToolsStep(p: ToolsStepProps) {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const web = p.connections.find((c) => c.kind === "web");
   const madeFrom = (e: CatalogEntry) =>
     p.connections.find((c) => c.kind !== "web" && (c.catalogId === e.id || c.name === e.id));
+  const own = ownConnections(p.connections, p.catalog);
   const addWeb = async () => {
     setBusy(true);
     try {
@@ -507,8 +632,7 @@ export function ToolsStep(p: ToolsStepProps) {
           <span className="eyebrow">From the catalog</span>
           <span className="hint">
             Each asks only for what it needs. A token goes once into this company&apos;s secrets and is kept
-            by name. A server at an address of your own, or an API from its OpenAPI file, is added in
-            Settings, Connections, where everything here stays.
+            by name. Everything added in this step is in Settings, Connections afterwards.
           </span>
         </div>
         {p.catalog === null ? (
@@ -528,6 +652,21 @@ export function ToolsStep(p: ToolsStepProps) {
             ))}
           </ul>
         )}
+      </div>
+      <div className="card card-pad flex flex-col gap-4">
+        <CardHeader as="h3" title="Your own">
+          A tool that is not in the catalog: an MCP server at an address of your own, or an API described by
+          an OpenAPI file, of which you pick the operations teammates may call. Peter can give a teammate
+          anything added here, by its name.
+        </CardHeader>
+        {own.length ? (
+          <ul className="flex flex-col">
+            {own.map((c) => (
+              <OwnRow key={c.id} connection={c} onSignIn={p.onSignIn} />
+            ))}
+          </ul>
+        ) : null}
+        {p.ownForms}
       </div>
       <StepFoot onBack={p.onBack}>
         <Button variant="primary" onClick={p.onContinue}>

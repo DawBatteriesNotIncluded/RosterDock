@@ -1,7 +1,11 @@
 // Setting up a new company (docs/m7.md): the rules of its five steps, apart from their pages. Which step
 // comes next, where a set-up left off in this browser, what each connector in the catalog asks a person
 // for, and what Peter's draft grants when it is accepted.
-import type { CreateConnectionInput, PlannerSettings } from "@rosterdock/shared";
+import type {
+  CreateConnectionInput,
+  CreateOpenApiConnectionInput,
+  PlannerSettings,
+} from "@rosterdock/shared";
 import type { CatalogEntry, Connection, Draft, DraftToolbox, Features, PlannerInfo } from "../api/types.ts";
 import { stdioListed } from "../views/ConnectionsPanel.tsx";
 
@@ -137,7 +141,7 @@ export function connectorAsk(entry: CatalogEntry, features: Features): Connector
   const access = entry.auth === "oauth" ? "signin" : entry.authEnvExample ? "token" : "none";
   const blocked =
     entry.kind === "openapi"
-      ? `${entry.name} is added from its OpenAPI file, in Settings, Connections.`
+      ? `${entry.name} is added from its OpenAPI file, under Your own, below.`
       : entry.transport === "stdio" &&
           features.stdioCommands &&
           !stdioListed(features.stdioCommands, entry.commandExample ?? "")
@@ -147,7 +151,7 @@ export function connectorAsk(entry: CatalogEntry, features: Features): Connector
           : null;
   return {
     blocked,
-    where: !blocked ? null : entry.kind === "openapi" ? "In Settings" : "Not on this board yet",
+    where: !blocked ? null : entry.kind === "openapi" ? "Under Your own" : "Not on this board yet",
     address: entry.transport === "http",
     access,
     ownApp: access === "signin" && !!entry.clientSecretEnvExample,
@@ -229,6 +233,7 @@ export interface SetupBoard {
   setSecret(name: string, value: string): Promise<unknown>;
   checkConnection(connectionId: string): Promise<Connection>;
   discoverConnection(connectionId: string): Promise<Connection>;
+  createOpenApiConnection(input: CreateOpenApiConnectionInput): Promise<Connection>;
   /** Peter drafts the team from what the company is for. */
   proposeOrg(): Promise<Draft>;
   rejectDraft(draftId: string): Promise<Draft>;
@@ -255,12 +260,74 @@ export async function addConnector(
     if (keepsSecrets && name && secret.trim()) await board.setSecret(name, secret);
     if (made.oauth || made.kind !== "mcp") return null;
     const checked = await board.checkConnection(made.id);
-    if (!checked.lastCheck?.ok)
-      return `${entry.name} is added, but it did not answer (${checked.lastCheck?.error ?? "no reason given"}). Check it again in Settings, Connections.`;
+    if (!checked.lastCheck?.ok) return silent(entry.name, checked);
     await board.discoverConnection(made.id);
     return null;
   } catch (err) {
     return reason(err);
+  }
+}
+
+/**
+ * The connections a person added themselves: not the web, and not made from a connector of the catalog. None
+ * until the catalog has loaded, since any of them may yet prove to be a connector's.
+ */
+export function ownConnections(
+  connections: readonly Connection[],
+  catalog: readonly CatalogEntry[] | null,
+): Connection[] {
+  if (!catalog) return [];
+  const ids = new Set(catalog.map((e) => e.id));
+  return connections.filter(
+    (c) => c.kind !== "web" && !(c.catalogId && ids.has(c.catalogId)) && !ids.has(c.name),
+  );
+}
+
+/** What adding a connection of the person's own came to: whether it exists now, and anything to tell them. */
+export interface Added {
+  made: boolean;
+  /** Why it was not added, or, when it was, why it is not answering yet; null when all is well. */
+  note: string | null;
+}
+
+const silent = (name: string, c: Connection): string =>
+  `${name} is added, but it did not answer (${c.lastCheck?.error ?? "no reason given"}). Check it again in Settings, Connections.`;
+
+/**
+ * Add an MCP server of the person's own, by its address or a command the operator allows. One that needs no
+ * sign-in is asked whether it answers and, when it does, for its tools; one that does not answer stays added.
+ */
+export async function addOwnServer(board: SetupBoard, input: CreateConnectionInput): Promise<Added> {
+  let made: Connection;
+  try {
+    made = await board.createConnection(input);
+  } catch (err) {
+    return { made: false, note: reason(err) };
+  }
+  try {
+    if (made.oauth || made.kind !== "mcp") return { made: true, note: null };
+    const checked = await board.checkConnection(made.id);
+    if (!checked.lastCheck?.ok) return { made: true, note: silent(input.name, checked) };
+    await board.discoverConnection(made.id);
+    return { made: true, note: null };
+  } catch (err) {
+    return { made: true, note: reason(err) };
+  }
+}
+
+/** Add an API from its OpenAPI file, with the operations the person allowed, and ask whether it answers. */
+export async function addOwnApi(board: SetupBoard, input: CreateOpenApiConnectionInput): Promise<Added> {
+  let made: Connection;
+  try {
+    made = await board.createOpenApiConnection(input);
+  } catch (err) {
+    return { made: false, note: reason(err) };
+  }
+  try {
+    const checked = await board.checkConnection(made.id);
+    return { made: true, note: checked.lastCheck?.ok ? null : silent(input.name, checked) };
+  } catch (err) {
+    return { made: true, note: reason(err) };
   }
 }
 
