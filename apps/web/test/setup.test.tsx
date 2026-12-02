@@ -21,6 +21,7 @@ import {
   connectorRequest,
   draftedHow,
   grantLine,
+  leftForSignIn,
   markSetup,
   notConnected,
   plannerPreview,
@@ -131,18 +132,33 @@ describe("setting up a new company: its rules", () => {
 
   it("carries on after a sign-in on a connector's own site, when the company last open was being set up", () => {
     const browser = memory();
+    const noon = Date.parse("2026-12-02T12:00:00Z");
+    const minutes = (n: number) => noon + n * 60_000;
     browser.setItem("rosterdock.company", "c1");
-    expect(resumesAfterSignIn("?oauth=hubspot", browser)).toBe(false);
+    expect(resumesAfterSignIn("?oauth=hubspot", browser, noon)).toBe(false);
     markSetup("c1", "tools", browser);
-    expect(resumesAfterSignIn("?oauth=hubspot", browser)).toBe(true);
-    expect(resumesAfterSignIn("?oauth_error=denied", browser)).toBe(true);
-    // Any other arrival opens the company as usual; its banner offers the way back in.
-    expect(resumesAfterSignIn("", browser)).toBe(false);
-    expect(resumesAfterSignIn("?auth_error=denied", browser)).toBe(false);
+    // A set-up is open, but this sign-in was not started from it (Settings starts them too): the company
+    // opens as usual, and its banner offers the way back in.
+    expect(resumesAfterSignIn("?oauth=hubspot", browser, noon)).toBe(false);
+    // Started from the set-up, it carries on, whether the person signed in or declined.
+    leftForSignIn("c1", browser, noon);
+    expect(resumesAfterSignIn("?oauth=hubspot", browser, minutes(2))).toBe(true);
+    expect(resumesAfterSignIn("?oauth_error=denied", browser, minutes(2))).toBe(true);
+    // Any other arrival opens the company as usual.
+    expect(resumesAfterSignIn("", browser, minutes(2))).toBe(false);
+    expect(resumesAfterSignIn("?auth_error=denied", browser, minutes(2))).toBe(false);
+    // A sign-in left long ago and never finished does not claim a later one.
+    expect(resumesAfterSignIn("?oauth=hubspot", browser, minutes(16))).toBe(false);
     // Another company was open: its set-up is not this one's.
     browser.setItem("rosterdock.company", "c2");
-    expect(resumesAfterSignIn("?oauth=hubspot", browser)).toBe(false);
-    expect(resumesAfterSignIn("?oauth=hubspot", null)).toBe(false);
+    markSetup("c2", "tools", browser);
+    expect(resumesAfterSignIn("?oauth=hubspot", browser, minutes(2))).toBe(false);
+    // A set-up finished in the meantime has nothing to carry on.
+    browser.setItem("rosterdock.company", "c1");
+    markSetup("c1", null, browser);
+    expect(resumesAfterSignIn("?oauth=hubspot", browser, minutes(2))).toBe(false);
+    expect(resumesAfterSignIn("?oauth=hubspot", null, noon)).toBe(false);
+    leftForSignIn("c1", null, noon);
   });
 
   it("asks each connector only for what it needs", () => {

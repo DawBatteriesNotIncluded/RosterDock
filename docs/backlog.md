@@ -65,9 +65,3 @@ scheduled; delete it when it ships.
   the board refuses one, but the name is in the request's URL, which the request log keeps. The key shapes
   `provider-kinds.ts` adds (Hugging Face, Google) belong in the raw-secret guard (`secrets.ts`) too, for text
   everywhere.
-- Setting up a new company (M7 slice 3c) is not in `docs/prototype.html`: its five steps, the banner that
-  leads back into a set-up left open, and the draft card's "On accept, each gets" line were built from the
-  tokens and classes the app has. The prototype is the visual spec, so they belong there.
-- Discover on a connection whose server refuses the connection answers 500 "internal error"
-  (`POST /connections/:id/discover`, an `ECONNREFUSED` from `withMcpClient`), where Check records a reason a
-  person can read. Discover should say the same thing Check does.

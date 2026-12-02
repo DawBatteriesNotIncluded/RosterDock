@@ -73,21 +73,50 @@ export function markSetup(
   }
 }
 
+// A set-up that sends the person to a connector's own site to sign in notes which company it was and when,
+// so the way back carries on with that set-up and a sign-in started from Settings does not.
+const SIGN_IN_KEY = "rosterdock.setup.signin";
+const SIGN_IN_MINUTES = 15;
+
+/** Note that this company's set-up is sending the person off to sign in to a connector. */
+export function leftForSignIn(
+  companyId: string,
+  kept: Kept | null = browserStorage(),
+  now: number = Date.now(),
+): void {
+  try {
+    kept?.setItem(SIGN_IN_KEY, JSON.stringify({ companyId, at: now }));
+  } catch {
+    // a browser that keeps nothing: the person comes back to the company, and its banner leads back in
+  }
+}
+
 /**
  * Back from signing in to a connector (the board returns to the root with `?oauth=` or `?oauth_error=`):
- * whether the company last open in this browser has a set-up to carry on with.
+ * whether the company last open in this browser has a set-up open that sent the person there, not long ago.
  */
-export function resumesAfterSignIn(search: string, kept: Kept | null = browserStorage()): boolean {
+export function resumesAfterSignIn(
+  search: string,
+  kept: Kept | null = browserStorage(),
+  now: number = Date.now(),
+): boolean {
   const q = new URLSearchParams(search);
   if (!q.has("oauth") && !q.has("oauth_error")) return false;
-  let companyId: string | null = null;
   try {
     // The key the store keeps the open company under (state/store.tsx).
-    companyId = kept?.getItem("rosterdock.company") ?? null;
+    const companyId = kept?.getItem("rosterdock.company") ?? null;
+    if (!companyId || setupStepOf(companyId, kept) === null) return false;
+    const left = JSON.parse(kept?.getItem(SIGN_IN_KEY) ?? "null") as { companyId?: unknown; at?: unknown };
+    return (
+      left?.companyId === companyId &&
+      typeof left.at === "number" &&
+      now - left.at >= 0 &&
+      now - left.at <= SIGN_IN_MINUTES * 60_000
+    );
   } catch {
-    // no storage, no set-up to come back to
+    // no storage, or something else's text under the key: no set-up to come back to
+    return false;
   }
-  return !!companyId && setupStepOf(companyId, kept) !== null;
 }
 
 /** What a connector asks a person for before it can be added. */

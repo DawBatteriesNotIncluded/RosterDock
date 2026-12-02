@@ -43,7 +43,7 @@ import {
   type Roster,
 } from "./plan.js";
 import { ensurePeter, managerFor, managerForTask, type Manager } from "./seat.js";
-import { modelAvailable } from "./planners.js";
+import { modelAvailable, PlannerUnavailableError } from "./planners.js";
 
 export interface PeterDeps {
   db: Db;
@@ -325,6 +325,8 @@ async function planClaimed(deps: PeterDeps, first: GoalRow): Promise<GoalRow> {
   let usage: ModelUsage | null = null;
   // Why the board did not accept a plan the model made, once it has refused one.
   let refused: string[] | null = null;
+  // Why the model gave no plan at all, in Peter's words to the person, when it was asked and did not.
+  let unplanned: string | null = null;
   if (await modelAvailable(deps.model, first.company_id)) {
     // A goal routed to a department is planned from its members: the model sees and may name only them.
     const planRoster = first.department_id ? departmentRoster(roster, first.department_id) : roster;
@@ -377,13 +379,20 @@ async function planClaimed(deps: PeterDeps, first: GoalRow): Promise<GoalRow> {
           refused = result.problems;
         } else {
           // A refusal says nothing to put right: asking again is the same question.
-          planner = "heuristic (the model returned no plan)";
+          unplanned =
+            "My model declined to plan this. Nothing has started. Hand me the goal again in other words, or pick another brain for me under Teammates.";
           break;
         }
       }
     } catch (err) {
-      deps.log?.warn(`Peter's model call failed for goal ${first.id}: ${(err as Error).message}`);
-      planner = `heuristic (the model call failed: ${(err as Error).message.slice(0, 120)})`;
+      const message = (err as Error).message;
+      deps.log?.warn(`Peter's model call failed for goal ${first.id}: ${message}`);
+      // The brain the company chose does not work on this board: nothing was asked, and the company plans by
+      // role until it does, as its Models page says. A call that was made and failed is not that.
+      if (err instanceof PlannerUnavailableError)
+        planner = `heuristic (the model call failed: ${message.slice(0, 120)})`;
+      else
+        unplanned = `I could not reach my model (${message.slice(0, 200)}). Nothing has started. Hand me the goal again when it answers, or pick another brain for me under Teammates.`;
     }
   }
   // Once the board has refused a plan, no smaller plan by role takes its place, whatever the next try
@@ -398,6 +407,9 @@ async function planClaimed(deps: PeterDeps, first: GoalRow): Promise<GoalRow> {
       { usage },
     );
   }
+  // The same when the model was asked and gave no plan at all: it declined, or its call failed. Planning by
+  // role is for a company with no model that works here, never a quiet stand-in for one that does.
+  if (!plan && unplanned) return escalateGoal(deps, first, manager, unplanned, { usage });
   if (!plan) plan = heuristicPlan(input, roster);
   if (plan.questions.length) {
     return parkWithQuestions(deps, first, manager, plan, planner, usage);

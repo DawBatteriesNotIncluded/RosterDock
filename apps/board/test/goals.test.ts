@@ -385,7 +385,7 @@ describe("goals by model (recorded responses)", () => {
     expect(events).toContain("goal.planned");
   });
 
-  it("a plan the board refuses twice waits for a person; a refusal or a failed call plans by role and says so", async () => {
+  it("with a model, a goal it could not plan waits for a person and starts nothing: refused, declined or unreachable", async () => {
     const { api, base } = await seedCompany(modelBoard, "g6@example.com");
     await team(api, base);
     // Refused twice: the model had the board's reasons for its second try. Nothing is planned by role in its place.
@@ -398,14 +398,25 @@ describe("goals by model (recorded responses)", () => {
     expect(bad.body.tasks).toEqual([]);
     expect(bad.body.planningUsage.calls).toBe(2);
     anthropic.queue.push("refusal.json");
+    // The model declines: a company with a model is not planned by role in its place, which would run a
+    // smaller goal without saying so. A refusal names nothing to put right, so it is not asked again.
     const refused = await api.post(`${base}/goals`, { text: "Another one." });
-    expect(refused.body.planner).toBe("heuristic (the model returned no plan)");
-    // A refusal names nothing to put right, so it is not asked again.
+    expect(refused.body.status).toBe("needs_you");
+    expect(refused.body.attention).toBe(
+      "My model declined to plan this. Nothing has started. Hand me the goal again in other words, or pick another brain for me under Teammates.",
+    );
+    expect(refused.body.tasks).toEqual([]);
+    expect(refused.body.planner).toBeNull();
     expect(refused.body.planningUsage.calls).toBe(1);
-    // A failed call (nothing queued: the fake answers 500) also falls back.
+    // The call fails (nothing queued: the fake answers 500): the same, with the reason.
     const failed = await api.post(`${base}/goals`, { text: "And a third." });
-    expect(failed.body.status).toBe("active");
-    expect(failed.body.planner).toMatch(/^heuristic \(the model call failed/);
+    expect(failed.body.status).toBe("needs_you");
+    expect(failed.body.attention).toMatch(
+      /^I could not reach my model \(.*no fixture queued.*\)\. Nothing has started\. Hand me the goal again when it answers, or pick another brain for me under Teammates\.$/,
+    );
+    expect(failed.body.tasks).toEqual([]);
+    const said = (await api.get(`${base}/events`)).body.filter((e: any) => e.type === "goal.escalated");
+    expect(said.map((e: any) => e.payload.reason)).toContain(refused.body.attention);
     // Once the board has refused a plan, nothing the second try does makes a smaller one by role: the model
     // declining, or its call failing, leaves the goal waiting with the reason the first plan was refused.
     anthropic.queue.push("plan-invalid.json", "refusal.json");

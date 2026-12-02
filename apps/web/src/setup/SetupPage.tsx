@@ -11,6 +11,7 @@ import { plannerChoice, plannerOf } from "../views/TeammatesView.tsx";
 import {
   addConnector,
   askPeterAgain,
+  leftForSignIn,
   markSetup,
   setupDraft,
   setupStepOf,
@@ -180,7 +181,9 @@ export function SetupPage({
           change(async () => {
             const { url } = await client.startOAuth(cid, connection.id);
             // The consent page comes back to the board, and the set-up carries on from this step.
-            window.location.assign(consentUrl(url));
+            const consent = consentUrl(url);
+            leftForSignIn(cid);
+            window.location.assign(consent);
           })
         }
         onBack={() => go(back ?? "purpose")}
