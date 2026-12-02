@@ -45,7 +45,16 @@ model output on their cluster.
 - **External writes are propose, approve, execute.** A teammate proposes the exact payload; the board
   stores it with its sha256; a person approves; the executor re-hashes the stored payload and sends those
   bytes or nothing. There is one door (`callConnectionTool`) with two callers: the broker's read path and
-  the approval executor. The worker starts every engine with the board as its only MCP server.
+  the approval executor. The worker starts every engine with the board as its only MCP server. Discovery
+  keeps the arguments each MCP tool says it takes (its input schema, scrubbed of the connection's credential;
+  one past 4,000 characters, or carrying anything shaped like a secret, is not kept) and teammates read them in
+  `board_list_tools`. A proposal that names an argument its tool does not declare, or leaves out one it
+  requires, is refused before a person sees it, so a card never shows an argument the server would drop. A
+  tool that takes more than it lists must say so (`additionalProperties`). The check is of names at the top
+  level; whether a value fits is the server's to say. Not checked: a tool whose arguments are not kept (an
+  OpenAPI operation, a connection not discovered since), and one whose schema is composed from others
+  (`allOf`, `anyOf`, `oneOf`, `$ref`, `patternProperties`). The arguments are as of the last Discover: after
+  a server changes a tool, discover again.
 - **Teammates never mark Done.** An approved review does; a person can veto any review. No teammate who did
   the work decides its review: one whose task run on the task completed, for round 1 or for a later round
   after changes were requested, can neither approve, score nor send it back. While a blocking check of the

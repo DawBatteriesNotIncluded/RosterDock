@@ -328,7 +328,12 @@ describe("a company's MCP server over HTTP", () => {
               { ...first, name: run.repeat(2800), description: run.repeat(2800) },
               ...Array.from({ length: 1800 }, (_, i) => ({ ...first, name: `t${i}`, description: run })),
             ]
-          : [{ ...first, description: echoed }, ...rest];
+          : [
+              { ...first, description: echoed, inputSchema: { type: "object", description: echoed } },
+              { ...rest[0], inputSchema: { type: "object", description: "x".repeat(5000) } },
+              { ...rest[1], inputSchema: { type: "object", default: "sk-live-0123456789abcdefghijklmnop" } },
+              ...rest.slice(2),
+            ];
         return json(200, { ...listed, id: body.id, result: { ...listed.result, tools } });
       }
       if (body?.method !== "tools/call") return transport(input, init);
@@ -396,7 +401,13 @@ describe("a company's MCP server over HTTP", () => {
     };
     const deps = { egress: testEgress(echoing, { resolve }), env: { ECHO_TOKEN: "AbC+dEf+GhI/jKl=" } };
     const call = (tool: string) => callMcpTool(target, deps, tool, {});
-    expect((await discoverTools(target, deps))[0]!.description).toBe(clean);
+    const found = await discoverTools(target, deps);
+    expect(found[0]!.description).toBe(clean);
+    // What a tool says it takes is kept on the row too: scrubbed, and not at all once it is past its cap.
+    expect(found[0]!.inputSchema).toEqual({ type: "object", description: clean });
+    expect(found[1]!.inputSchema).toBeNull();
+    // Nor one that carries another service's key.
+    expect(found[2]!.inputSchema).toBeNull();
     expect(await call("failing")).toEqual({ ok: false, error: clean });
     expect(await call("answering")).toEqual({ ok: true, result: clean });
     // Larger than a teammate reads: walked as a value as far as it goes, the credential out, and said to be cut.

@@ -132,6 +132,9 @@ describe("the tool broker", () => {
       run_report: "refuse",
       whoami: "refuse",
     });
+    // Each tool with the arguments its server says it takes.
+    const takes = Object.fromEntries(listed.value[0].tools.map((t: any) => [t.name, t.inputSchema]));
+    expect(takes.get_properties).toEqual({ type: "object", properties: { objectType: { type: "string" } } });
 
     mcp.calls.length = 0;
     const read = text(
@@ -191,6 +194,18 @@ describe("the tool broker", () => {
     );
     expect(bare.isError).toBe(true);
     expect(bare.value).toContain("give a title");
+    // An argument the tool does not declare, and a required one left out: refused before a person sees it.
+    const loose = text(
+      await client.callTool({
+        name: "board_tool_call",
+        arguments: { ...write, arguments: { action: "create", listName: "Q3 warm accounts" } },
+      }),
+    );
+    expect(loose.isError).toBe(true);
+    expect(loose.value).toContain(
+      "manage_crm_objects on hubspot takes action, objectType and properties. It does not take listName, and it needs objectType.",
+    );
+    expect((await api.get(`${base}/approvals?status=pending`)).body).toHaveLength(0);
     const proposed = text(await client.callTool({ name: "board_tool_call", arguments: write }));
     expect(proposed.isError).toBe(false);
     expect(proposed.value.kind).toBe("proposed");

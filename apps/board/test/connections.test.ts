@@ -136,6 +136,7 @@ describe("connections", () => {
       write: boolean;
       source: string;
       description: string;
+      inputSchema?: unknown;
     }[];
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
     expect(byName.search_crm_objects).toMatchObject({ write: false, source: "annotation" });
@@ -145,6 +146,16 @@ describe("connections", () => {
     // Labelled read-only by the server, but neither its name nor the catalog says it reads: held for a person.
     expect(byName.whoami).toMatchObject({ write: true, source: "unconfirmed" });
     expect(byName.run_report!.description).toContain("saved report");
+    // What each tool takes is kept as the server listed it: teammates read it, and a proposed write is held to it.
+    expect(byName.manage_crm_objects!.inputSchema).toEqual({
+      type: "object",
+      properties: {
+        action: { type: "string" },
+        objectType: { type: "string" },
+        properties: { type: "object" },
+      },
+      required: ["action", "objectType"],
+    });
     expect(discovered.body.discoveredAt).not.toBeNull();
     // The credential travelled as a header, by value resolved from the NAME, and never into the row or events.
     const listReq = mcp.requests.find((r) => r.body?.method === "tools/list");

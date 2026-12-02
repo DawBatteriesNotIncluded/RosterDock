@@ -5,7 +5,13 @@
 // The same module executes approved writes, so the bytes a person approved are
 // the bytes that leave. Every call and refusal is an event.
 
-import { type ActorRef, readsByName, verdictFor } from "@rosterdock/shared";
+import {
+  type ActorRef,
+  readsByName,
+  type ArgumentsMismatch,
+  argumentsMismatch,
+  verdictFor,
+} from "@rosterdock/shared";
 import { proposeApproval, type ApprovalExecutor, type ApprovalRow } from "../approvals/service.js";
 import type { Db } from "../db/pool.js";
 import { HttpError } from "../http-error.js";
@@ -158,9 +164,22 @@ export function describeConnection(
       description: t.description,
       write: t.write,
       off: t.off === true,
+      ...(t.inputSchema ? { inputSchema: t.inputSchema } : {}),
       verdict: e.connection.enabled && !t.off ? verdictFor(e.mode, t.write) : "refuse",
     })),
   };
+}
+
+const AND = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+/** What is wrong with a proposal's argument names, in words the teammate can act on. */
+function argumentsRefusal(tool: string, connection: string, wrong: ArgumentsMismatch): string {
+  const said = [
+    wrong.extra.length ? `does not take ${AND.format(wrong.extra)}` : null,
+    wrong.missing.length ? `needs ${AND.format(wrong.missing)}` : null,
+  ].filter(Boolean);
+  const takes = wrong.takes.length ? AND.format(wrong.takes) : "no arguments";
+  return `${tool} on ${connection} takes ${takes}. It ${said.join(", and it ")}. Propose it again with exactly what it takes; if the tool has changed since, ask a person to discover ${connection}'s tools again.`;
 }
 
 /**
@@ -216,6 +235,10 @@ export async function callTool(
       throw new BrokerRefusal(
         `${input.tool} writes to ${connection.name}: give a title (what it does, in plain words) and why, so a person can decide`,
       );
+    // A person approves what the card shows: nothing the tool does not take, and all that it needs.
+    const listed = (connection.tools ?? []).find((t) => t.name === input.tool);
+    const wrong = argumentsMismatch(listed?.inputSchema, input.arguments);
+    if (wrong) throw new BrokerRefusal(argumentsRefusal(input.tool, connection.name, wrong));
     const { approval, created } = await proposeApproval(deps.db, actor.companyId, {
       taskId: task.id,
       runId: actor.runId,

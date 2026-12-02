@@ -217,8 +217,9 @@ export const BOUNDARY_INSTRUCTIONS = [
 const POLICY_TEXT: Record<string, string> = {
   readonly:
     "Read only. Members of this department propose changes in writing; nothing they produce is applied to a live system.",
-  drafts: "Drafts are fine; anything that touches a live system is proposed for approval, never executed.",
-  ask: "Every write outside the working directory asks first. Describe it in the handover as a proposal.",
+  drafts:
+    "Drafts are yours to make freely. To change a live system, propose the write with board_tool_call: it waits for a person to approve it and is carried out when they do. When your task asks for such a change, propose it; do not hand over a draft in its place.",
+  ask: "Every write outside the working directory asks first. To change a live system, propose the write with board_tool_call; describe any other in the handover as a proposal.",
 };
 
 export function trimMessage(body: string): string {

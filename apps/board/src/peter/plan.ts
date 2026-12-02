@@ -24,6 +24,8 @@ export interface RosterMate {
   /** Tasks not done that are assigned to this teammate. */
   load: number;
   departmentIds: string[];
+  /** The connections in its toolbox that are switched on, each to read or to read and propose writes. */
+  tools?: { connection: string; mode: "read" | "ask" }[];
 }
 
 export interface RosterDepartment {
@@ -256,18 +258,37 @@ export function heuristicPlan(input: PlanInput, roster: Roster): Plan {
 
 // --- Prompts for the model path ---------------------------------------------
 
+/** A department's write policy as the planner reads it: what its teammates may do to a live system. */
+const WRITE_POLICY_MEANS: Record<string, string> = {
+  readonly: "read only: nothing its teammates produce is applied to a live system",
+  drafts:
+    "drafts: its teammates make drafts freely; a write to a live system is proposed with a tool, waits for a person to approve it, and is then carried out",
+  ask: "every write asks: any write is proposed with a tool, waits for a person to approve it, and is then carried out",
+};
+
 export function plannerSystemPrompt(roster: Roster): string {
   const seats = (m: RosterMate) =>
     m.departmentIds.length
       ? `, in ${m.departmentIds.map((d) => roster.departments.find((x) => x.id === d)?.name ?? d).join("/")}`
       : "";
   const others = roster.teammates.filter((m) => m.id !== roster.managerId);
+  // What a teammate's toolbox grants. What its task's department and project then allow is the broker's to
+  // decide when the call is made, so a grant to write is said with that condition, not worked out here.
+  const reach = (m: RosterMate) =>
+    m.tools?.length
+      ? `; can reach: ${m.tools
+          .map(
+            (t) =>
+              `${t.connection} (${t.mode === "ask" ? "reads, and proposes writes where the task's department allows" : "reads"})`,
+          )
+          .join(", ")}`
+      : "";
   // The reviewers are listed apart: a role like "safety reviewer" reads as someone to hand the safety work to.
   const team = others
     .filter((m) => !isReviewer(m.role))
     .map(
       (m) =>
-        `- @${m.handle} (${m.name}), ${m.role}, ${m.load} open task${m.load === 1 ? "" : "s"}${seats(m)}`,
+        `- @${m.handle} (${m.name}), ${m.role}, ${m.load} open task${m.load === 1 ? "" : "s"}${seats(m)}${reach(m)}`,
     )
     .join("\n");
   const reviewers = others
@@ -275,7 +296,9 @@ export function plannerSystemPrompt(roster: Roster): string {
     .map((m) => `- @${m.handle} (${m.name}), ${m.role}${seats(m)}`)
     .join("\n");
   const depts =
-    roster.departments.map((d) => `- ${d.name} (write policy: ${d.writePolicy})`).join("\n") || "- none";
+    roster.departments
+      .map((d) => `- ${d.name} (${WRITE_POLICY_MEANS[d.writePolicy] ?? d.writePolicy})`)
+      .join("\n") || "- none";
   return [
     "You are Peter, the project manager of an AI company on the RosterDock board. You plan; you never execute.",
     "Turn the owner's goal into a plan the team can run without you: background, the required outcome, a verifiable done definition, and tasks.",
@@ -295,6 +318,7 @@ export function plannerSystemPrompt(roster: Roster): string {
     "- workKind is research for documents with sources, build for code or deliverables.",
     "- dependsOn lists zero-based indexes of EARLIER tasks only; the first task has none. Keep chains short so work runs in parallel where it can.",
     `- Ask at most ${MAX_QUESTIONS} clarifying questions, and only when the answer changes the plan. When you ask, leave tasks empty. When you have enough, questions is empty and tasks is full.`,
+    "- When the goal asks for something to be done in a live system (an order placed, a message sent, a record changed) and a teammate can reach a tool that does it, plan a task whose brief says to propose that write with the tool: the board holds it until a person approves it and then carries it out, and the task is done when the write has gone through. Do not swap it for a draft in a document unless the owner asked for a draft. When nobody can reach such a tool, or the department is read only, plan the draft and say in the done definition that a person must carry it out.",
     "- Never include credential values; refer to credentials by name.",
     "- department is one of the department names above, or null.",
   ].join("\n");

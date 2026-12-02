@@ -62,7 +62,9 @@ describe("run pack", () => {
     expect(md).toContain("You are Cody (@cody), n8n engineer at GTM Studio.");
     expect(md).toContain("senior n8n automation engineer");
     expect(md).toContain("## Playbooks");
-    expect(md).toContain("Department: Engineering. Policy: Drafts are fine");
+    expect(md).toContain(
+      "Department: Engineering. Policy: Drafts are yours to make freely. To change a live system, propose the write with board_tool_call",
+    );
     expect(md).toContain("- #139 Outbound-mail credential map (done)");
     expect(md).toContain("- Peter (2026-09-12T04:00:00.000Z): Scope:");
     expect(md).toContain("- vms-architecture.md");
