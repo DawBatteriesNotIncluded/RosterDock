@@ -530,7 +530,7 @@ describe("goals in a company Peter designed (recorded responses)", () => {
       /- @ricky2 \(Ricky 2\), [^\n]*, in Ingredient Research; can reach: web \(reads\)\n/,
     );
     expect(system).toMatch(
-      /- @paige \(Paige\), [^\n]*, in Business Development; can reach: web \(reads\), hubspot \(reads, and proposes writes for a person to approve\)\n/,
+      /- @paige \(Paige\), [^\n]*, in Business Development; can reach: web \(reads\), hubspot \(reads, and proposes writes where the task's department allows\)\n/,
     );
     // Each department's write policy, said, not named.
     expect(system).toContain(

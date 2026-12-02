@@ -31,7 +31,11 @@ import type { TokenAuth } from "./oauth.js";
 import { buildOpenApiManifest, probeOpenApi, toolsFromManifest, type OpenApiManifest } from "./openapi.js";
 import { WEB_FETCH_TOOL, WEB_TOOLS } from "../web/read.js";
 
-export type ConnectionTool = ConnectionToolInput;
+/** A tool as the row keeps it: what a person may set, and the arguments discovery read from its server. */
+export type ConnectionTool = ConnectionToolInput & {
+  /** The tool's input schema (JSON Schema), kept whole when it fits MCP_INPUT_SCHEMA_CHARS. */
+  inputSchema?: Record<string, unknown>;
+};
 
 /** The outcome of the last health check, kept on the row for the Settings page. */
 export interface ConnectionCheck {
@@ -569,7 +573,9 @@ export async function discoverConnectionTools(
   const before = new Map((row.tools ?? []).map((t) => [t.name, t]));
   const tools: ConnectionTool[] = found.map((t) => {
     const prior = before.get(t.name);
-    if (prior?.source === "person") return { ...prior, description: t.description };
+    // What the server says now, or nothing: a schema it no longer gives is not kept from last time.
+    const inputSchema = t.inputSchema ?? undefined;
+    if (prior?.source === "person") return { ...prior, description: t.description, inputSchema };
     const c = classifyTool(t.name, {
       annotations: t.annotations,
       catalog: entry ? { reads: entry.reads, writes: entry.writes } : null,
@@ -580,6 +586,7 @@ export async function discoverConnectionTools(
       write: c.write,
       source: c.source,
       ...(prior?.off ? { off: true } : {}),
+      inputSchema,
     };
   });
   const { result } = await mutate(db, companyId, actor, async (ctx) => {

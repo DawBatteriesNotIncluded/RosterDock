@@ -17,14 +17,13 @@ import {
   handleFor,
   normalizeDomain,
   type ClientPolicy,
-  type ConnectionToolInput,
   type TemplatesFile,
   type ToolboxEntry,
   TEMPLATES_FORMAT,
 } from "@rosterdock/shared";
 import type { Queryable } from "../db/pool.js";
 import { HttpError } from "../http-error.js";
-import { webManifest } from "../mcp/connections.js";
+import { webManifest, type ConnectionTool } from "../mcp/connections.js";
 import type { MutationContext } from "../mutate.js";
 import { codexMisfit, codexNewcomers } from "../teammates/codex.js";
 import { WEB_TOOLS } from "../web/read.js";
@@ -96,7 +95,7 @@ export async function exportTemplates(db: Queryable, companyId: string): Promise
     auth_env_name: string | null;
     env_names: string[];
     enabled: boolean;
-    tools: ConnectionToolInput[];
+    tools: ConnectionTool[];
     manifest: Record<string, unknown> | null;
   }>("SELECT * FROM connections WHERE company_id = $1 ORDER BY created_at", [companyId]);
   const projects = await db.query<{ name: string; client_policy: ClientPolicy | null }>(
@@ -150,7 +149,8 @@ export async function exportTemplates(db: Queryable, companyId: string): Promise
       authEnvName: c.auth_env_name,
       envNames: c.env_names ?? [],
       enabled: c.enabled,
-      tools: c.tools ?? [],
+      // What discovery read of each tool's arguments stays with the board that read it.
+      tools: (c.tools ?? []).map(({ inputSchema: _kept, ...tool }) => tool),
       manifest: c.manifest,
     })),
     // Only projects whose client narrows something; an empty policy says nothing worth carrying.

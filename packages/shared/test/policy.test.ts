@@ -5,6 +5,7 @@ import {
   narrowerMode,
   readsByName,
   toolGranted,
+  argumentsMismatch,
   verdictFor,
 } from "../src/index.js";
 
@@ -192,5 +193,63 @@ describe("tool policy", () => {
       expect(classifyTool(name), name).toEqual({ write: false, source: "name" });
     expect(readsByName("slack:read_channel")).toBe(true);
     expect(readsByName("slack:export_channel")).toBe(false);
+  });
+
+  it("names the arguments a tool does not declare and the required ones left out", () => {
+    // What the 2026-12-02 run proposed: two arguments the tool never took.
+    const createOrder = {
+      type: "object",
+      properties: { supplierId: { type: "string" }, quantityKg: { type: "number" } },
+      required: ["supplierId", "quantityKg"],
+    };
+    expect(
+      argumentsMismatch(createOrder, {
+        ingredient: "L-theanine",
+        quantityKg: 5,
+        supplierId: "sup-01",
+        pricePerKgGbp: 148,
+      }),
+    ).toEqual({ takes: ["supplierId", "quantityKg"], extra: ["ingredient", "pricePerKgGbp"], missing: [] });
+    expect(argumentsMismatch(createOrder, { supplierId: "sup-01" })).toEqual({
+      takes: ["supplierId", "quantityKg"],
+      extra: [],
+      missing: ["quantityKg"],
+    });
+    expect(argumentsMismatch(createOrder, { supplierId: "sup-01", quantityKg: 5 })).toBeNull();
+    // A tool that says it takes more than it lists is taken at its word; one that lists nothing is not checked.
+    expect(
+      argumentsMismatch(
+        { ...createOrder, additionalProperties: true },
+        { supplierId: "a", quantityKg: 1, note: "x" },
+      ),
+    ).toBeNull();
+    expect(
+      argumentsMismatch(
+        { ...createOrder, additionalProperties: { type: "string" } },
+        { supplierId: "a", quantityKg: 1, note: "x" },
+      ),
+    ).toBeNull();
+    expect(argumentsMismatch({ type: "object" }, { anything: 1 })).toBeNull();
+    // A schema composed from others names its arguments where the board does not look: not checked.
+    expect(argumentsMismatch({ type: "object", properties: {}, anyOf: [{}] }, { anything: 1 })).toBeNull();
+    expect(argumentsMismatch({ $ref: "#/$defs/order" }, { anything: 1 })).toBeNull();
+    // A required argument is one the tool takes, listed under properties or not.
+    expect(argumentsMismatch({ type: "object", properties: {}, required: ["id"] }, { id: 1 })).toBeNull();
+    expect(argumentsMismatch({ type: "object", required: ["id"] }, { note: "x" })).toEqual({
+      takes: ["id"],
+      extra: [],
+      missing: ["id"],
+    });
+    expect(argumentsMismatch(undefined, { anything: 1 })).toBeNull();
+    expect(argumentsMismatch({ type: "object", properties: {} }, { anything: 1 })).toEqual({
+      takes: [],
+      extra: ["anything"],
+      missing: [],
+    });
+    expect(argumentsMismatch(createOrder, undefined)).toEqual({
+      takes: ["supplierId", "quantityKg"],
+      extra: [],
+      missing: ["supplierId", "quantityKg"],
+    });
   });
 });

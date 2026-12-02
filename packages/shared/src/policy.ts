@@ -160,3 +160,49 @@ export function classifyTool(
   if (readsByName(name)) return { write: false, source: "name" };
   return { write: true, source: "default" };
 }
+
+// --- What a tool takes --------------------------------------------------------
+//
+// A person approves a write by reading its arguments. An argument the tool never declared is one its server
+// may drop without a word, so the card would show something that binds nothing; a required one left out
+// fails only after the approval. Names only, at the top level: whether a value fits is the server's to say.
+
+export interface ArgumentsMismatch {
+  /** The arguments the tool declares, as its server listed them. */
+  takes: string[];
+  /** Given, and not declared. */
+  extra: string[];
+  /** Required by the tool, and not given. */
+  missing: string[];
+}
+
+/** Keywords that let a schema name its arguments somewhere other than `properties` and `required`. */
+const COMPOSED = ["allOf", "anyOf", "oneOf", "$ref", "patternProperties"];
+
+/**
+ * How a call's argument names differ from what the tool's own input schema declares, or null when they do
+ * not. JSON Schema lets a tool take arguments it does not list; this does not, unless the tool says so
+ * (`additionalProperties` true or a schema), because an unlisted one is most often a guess. Not checked: a
+ * tool with no schema kept, one that declares neither `properties` nor `required`, and one composed from
+ * other schemas.
+ */
+export function argumentsMismatch(inputSchema: unknown, args: unknown): ArgumentsMismatch | null {
+  if (!inputSchema || typeof inputSchema !== "object") return null;
+  const schema = inputSchema as Record<string, unknown>;
+  if (COMPOSED.some((k) => k in schema)) return null;
+  const listed =
+    typeof schema.properties === "object" && schema.properties !== null
+      ? Object.keys(schema.properties)
+      : null;
+  const required = Array.isArray(schema.required)
+    ? schema.required.filter((k): k is string => typeof k === "string")
+    : [];
+  if (!listed && !required.length) return null;
+  const takes = [...new Set([...(listed ?? []), ...required])];
+  const given = args && typeof args === "object" && !Array.isArray(args) ? Object.keys(args) : [];
+  const more = schema.additionalProperties;
+  const open = !listed || more === true || (typeof more === "object" && more !== null);
+  const extra = open ? [] : given.filter((k) => !takes.includes(k));
+  const missing = required.filter((k) => !given.includes(k));
+  return extra.length || missing.length ? { takes, extra, missing } : null;
+}

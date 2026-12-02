@@ -21,7 +21,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { sha256Hex, type StdioCommand } from "@rosterdock/shared";
+import { containsRawSecret, sha256Hex, type StdioCommand } from "@rosterdock/shared";
 import { stdioRefusal } from "../operator.js";
 import { notSetForCompany } from "../secrets/company.js";
 import { entryFor, type SecretStore } from "../secrets/store.js";
@@ -40,6 +40,8 @@ export const MCP_CALL_MAX_BYTES = 16 * 1024 * 1024;
 export const MCP_CALL_MAX_REQUESTS = 2000;
 /** The longest a whole tools list takes, every page together: each page has the call's timeout, the list this. */
 export const MCP_DISCOVER_MAX_MS = 3 * 60_000;
+/** The most of one tool's input schema a connection keeps, in characters; a longer one is not kept. */
+export const MCP_INPUT_SCHEMA_CHARS = 4000;
 /** Empty pages in a row after which a tools list is not going anywhere. */
 export const MCP_EMPTY_PAGES_MAX = 20;
 
@@ -180,7 +182,8 @@ export interface DiscoveredTool {
   name: string;
   description: string;
   annotations: { readOnlyHint?: boolean; destructiveHint?: boolean } | null;
-  inputSchema: unknown;
+  /** The arguments it takes, scrubbed; null when the server's schema is past MCP_INPUT_SCHEMA_CHARS. */
+  inputSchema: Record<string, unknown> | null;
 }
 
 export type McpCallOutcome = { ok: true; result: unknown } | { ok: false; error: string };
@@ -380,6 +383,17 @@ function durationPhrase(ms: number): string {
   return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
+/**
+ * A tool's input schema as the row keeps it: scrubbed, and whole or not at all, since half a schema says
+ * nothing of what the tool takes. One that carries anything shaped like a secret is not kept either.
+ */
+function keptSchema(clean: Scrubber, schema: unknown): Record<string, unknown> | null {
+  const { value, cut } = clean.bounded(schema, MCP_INPUT_SCHEMA_CHARS);
+  if (cut || !value || typeof value !== "object" || Array.isArray(value)) return null;
+  // Another service's key in an example or a default stays off the row, as it would in any other write.
+  return containsRawSecret(JSON.stringify(value)) ? null : (value as Record<string, unknown>);
+}
+
 /** tools/list, with the annotations a server sends. */
 export async function discoverTools(target: McpTarget, deps: McpClientDeps = {}): Promise<DiscoveredTool[]> {
   const most = deps.discoverMaxMs ?? MCP_DISCOVER_MAX_MS;
@@ -415,7 +429,7 @@ export async function discoverTools(target: McpTarget, deps: McpClientDeps = {})
           annotations: t.annotations
             ? { readOnlyHint: t.annotations.readOnlyHint, destructiveHint: t.annotations.destructiveHint }
             : null,
-          inputSchema: t.inputSchema,
+          inputSchema: keptSchema(clean, t.inputSchema),
         });
       }
       cursor = page.nextCursor;

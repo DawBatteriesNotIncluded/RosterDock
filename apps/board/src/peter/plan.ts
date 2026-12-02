@@ -272,17 +272,14 @@ export function plannerSystemPrompt(roster: Roster): string {
       ? `, in ${m.departmentIds.map((d) => roster.departments.find((x) => x.id === d)?.name ?? d).join("/")}`
       : "";
   const others = roster.teammates.filter((m) => m.id !== roster.managerId);
-  // What a teammate can reach, as what happens when it uses it. A grant to write counts for nothing where
-  // every department the teammate sits in is read only.
-  const readOnly = (m: RosterMate) =>
-    m.departmentIds.length > 0 &&
-    m.departmentIds.every((d) => roster.departments.find((x) => x.id === d)?.writePolicy === "readonly");
+  // What a teammate's toolbox grants. What its task's department and project then allow is the broker's to
+  // decide when the call is made, so a grant to write is said with that condition, not worked out here.
   const reach = (m: RosterMate) =>
     m.tools?.length
       ? `; can reach: ${m.tools
           .map(
             (t) =>
-              `${t.connection} (${t.mode === "ask" && !readOnly(m) ? "reads, and proposes writes for a person to approve" : "reads"})`,
+              `${t.connection} (${t.mode === "ask" ? "reads, and proposes writes where the task's department allows" : "reads"})`,
           )
           .join(", ")}`
       : "";

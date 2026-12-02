@@ -9,6 +9,7 @@ import {
   type ActorRef,
   type GoalCaps,
   type GoalStatus,
+  type ToolboxEntry,
   type UpdateGoalCapsInput,
 } from "@rosterdock/shared";
 import { costFor } from "../budgets/cost.js";
@@ -229,7 +230,7 @@ export async function buildRoster(db: Queryable, companyId: string, manager: Man
     role: string;
     load: number;
     department_ids: string[] | null;
-    toolbox: { connection?: unknown; mode?: unknown }[] | null;
+    toolbox: ToolboxEntry[] | null;
   }>(
     `SELECT t.id, t.name, t.handle, t.role, t.toolbox,
        (SELECT count(*)::int FROM tasks k WHERE k.assignee_kind = 'teammate' AND k.assignee_id = t.id AND k.status NOT IN ('done', 'cancelled')) AS load,
@@ -258,9 +259,7 @@ export async function buildRoster(db: Queryable, companyId: string, manager: Man
       load: m.load,
       departmentIds: m.department_ids ?? [],
       tools: (m.toolbox ?? []).flatMap((g) =>
-        typeof g.connection === "string" && on.has(g.connection) && (g.mode === "read" || g.mode === "ask")
-          ? [{ connection: g.connection, mode: g.mode }]
-          : [],
+        on.has(g.connection) && g.mode !== "off" ? [{ connection: g.connection, mode: g.mode }] : [],
       ),
     })),
     departments: depts.rows.map((d) => ({ id: d.id, name: d.name, writePolicy: d.write_policy })),
