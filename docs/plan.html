@@ -302,6 +302,22 @@
   <li>Company model providers, slices 8 to 11.</li>
 </ol>
 
+<h3 id="trust">Proposed 2026-12-02: trust before autonomy</h3>
+<p class="muted small">Proposed, not decided. The order above stands until the owner approves this one.</p>
+<p>The owner's direction on 2026-12-02: the next major milestone should not make the AI workforce more capable. It should make it trustworthy enough that a company would willingly connect it to its production systems. And a company should be able to think with any model, a local one included. Most of what that takes is already designed in M7, M8 and Company model providers; this puts it first and leaves the autonomy switch, Peter's hiring and firing and the board's own merges until after it.</p>
+<div class="card"><div class="ms"><span class="n">Next</span><h3 style="margin:0">Trusted with production <span class="muted small">· proposed</span></h3></div>
+  <ul class="small">
+    <li><strong>It can be stopped.</strong> Pause and Resume per company, and budgets that stop a run mid-way (M7, slices 4 and 5). Teammate tokens listed and revoked (M8, slice 6).</li>
+    <li><strong>It is bounded.</strong> Enforced rules at company, department and project level, each only narrowing, with sign-off rules that bring a person back for named changes (M7, slice 6).</li>
+    <li><strong>A company's keys stay its own.</strong> A company's own model key in use, never off the board, with the gateway (Company model providers, slices 5 to 7). The worker's own database role, the endpoint seal, and stdio servers that no longer run as the board (M8, slices 5 and 7).</li>
+    <li><strong>It can be tried without risk.</strong> New: a rehearsal setting on a connection. Teammates read the live system and propose their writes as usual, the proposals are kept with their exact bytes, and none can be approved or carried out until a person ends the rehearsal.</li>
+    <li><strong>It can be checked afterwards.</strong> New: a company's record of every tool call, proposal, decision and write as an export, each line carrying the hash of the one before it, so a line changed or removed later shows.</li>
+    <li><strong>What it can touch is on one page.</strong> New: for a company, every connection, the teammates who reach it and in which mode, and what each did there in the last 30 days.</li>
+    <li><strong>Every promise names its proof.</strong> Each guarantee in <code>docs/security.md</code> names the test that holds it.</li>
+  </ul>
+  <p class="small"><strong>Demo:</strong> a company connects a live system in rehearsal, runs a week of goals, reads what would have been written, ends the rehearsal and approves its first real write; then pauses mid-run, revokes a token and exports the record. <strong>Done when:</strong> someone who is not you connects a production system from <code>docs/security.md</code> alone and can say what RosterDock can and cannot do to it.</p></div>
+<p>Then, in this order: any model (Company model providers, slice 4 for each kind and slices 8 to 11, so a company thinks with OpenAI, Azure OpenAI, Bedrock or a compatible or local server; each kind still waits for its recording); autonomy (the rest of M7: tags, Peter staffing the company, the board's merges and the autonomy switch); shared instances (the rest of M8: accounts, invites, authenticator codes, access and the Docker install).</p>
+
 <h2 id="providers">Company model providers</h2>
 <p class="muted small">After M6 · decided 2026-10-22</p>
 <p>Until now every teammate thinks with the operator's own model keys. A company can bring its own model account instead, and choose for each teammate which account it thinks with. The board's own models stay the default: nothing about an existing teammate changes until someone picks a provider for it, and nothing is migrated.</p>
