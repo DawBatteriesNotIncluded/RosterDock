@@ -60,17 +60,18 @@ board, Postgres and, by default, public HTTPS for the model API and the git host
 Everything that needs a person is one sentence in the webhook (`board.notifySecret`, or a per-company env
 var name in Settings) and a row in the Approvals or Company page:
 
-| Sentence                                    | What to do                                                                                               |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| A teammate asks approval to write …         | Approvals: read the exact payload and its hash; Approve and run, or Reject with a note (see below).      |
-| The approved write could not be sent        | The connection is off, gone or refusing: Settings, Connections; fix and let the teammate propose again.  |
-| Peter has questions before planning …       | The goal card: answer them; Peter plans.                                                                 |
-| Peter needs you on … (a goal turned amber)  | The goal card: a task failed three times; read the runs, fix the brief or the toolbox, restart the task. |
-| Pull request opened for …                   | Merge it (or not) on the git host; merging is yours by design.                                           |
-| … carries binary files a review cannot show | Reviews: the review is a person's now. Look at the files on the run, then approve or request changes.    |
-| Budget alert                                | Settings: raise the budget, or leave it and let runs wait at the gate.                                   |
-| Peter proposes … / audited …                | The Company page: accept or decline the draft.                                                           |
-| … runs cost 3× their usual                  | The teammate's page and their last runs; a bigger model, a bigger task, or a loop. Nothing stopped.      |
+| Sentence                                    | What to do                                                                                                                                                                                               |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A teammate asks approval to write …         | Approvals: read the exact payload and its hash; Approve and run, or Reject with a note (see below).                                                                                                      |
+| The approved write could not be sent        | The connection is off, gone or refusing: Settings, Connections; fix and let the teammate propose again.                                                                                                  |
+| Peter has questions before planning …       | The goal card: answer them; Peter plans.                                                                                                                                                                 |
+| Peter needs you on … (a goal turned amber)  | The goal card: a task failed three times; read the runs, fix the brief or the toolbox, restart the task.                                                                                                 |
+| Peter needs you on … (no plan made)         | The goal card says why: the board refused his plan twice, his model declined, or it could not be reached. Nothing has started: hand Peter the goal again, or pick another brain for him under Teammates. |
+| Pull request opened for …                   | Merge it (or not) on the git host; merging is yours by design.                                                                                                                                           |
+| … carries binary files a review cannot show | Reviews: the review is a person's now. Look at the files on the run, then approve or request changes.                                                                                                    |
+| Budget alert                                | Settings: raise the budget, or leave it and let runs wait at the gate.                                                                                                                                   |
+| Peter proposes … / audited …                | The Company page: accept or decline the draft. Accepting grants the connected tools the draft names.                                                                                                     |
+| … runs cost 3× their usual                  | The teammate's page and their last runs; a bigger model, a bigger task, or a loop. Nothing stopped.                                                                                                      |
 
 A task waiting on a person is amber on the board, "Needs you", and turns its goal amber (a task outside any
 open goal gets Peter's "Needs a person" note on it instead). A teammate's blocker names who it waits on by
@@ -84,8 +85,9 @@ titled `Task 12: <the task's title>`. Its body names the round, the reviewer who
 the diff's sha256. The board never writes a bare `#12`: the git host would link that to the repository's
 own issue or pull request 12. Only build work on a project with a repository opens one; research documents
 stay on the board. **New goal** puts a goal in a project that exists, or opens one on the repository URL and
-branch you give it, and Peter plans changes to code only on a project that has one. A task filed into a
-project after the goal that opened it closed is work outside that goal.
+branch you give it (never one under `rosterdock/`, where the board's own branches are), and Peter plans
+changes to code only on a project that has one. A task filed into a project after the goal that opened it
+closed is work outside that goal.
 
 A write a person rejects leaves its task Blocked on the rejection, with the note: nothing waits for a decision
 any more. Peter (or the department's lead) re-plans a teammate's task without that write, unless its goal was
@@ -134,6 +136,25 @@ menu (owners and admins); a cancelled task is reopened from Details.
   refuses outright is replaced by a failed run that says why.
 - **Stop a run.** The run panel's Stop: a queued run stops at once; a running one at its next heartbeat,
   a clone or the repository's tests in progress included.
+
+## Setting up a new company
+
+Create a company (the company menu, or the first screen of an empty board) opens five steps. Only the name
+is required; **Finish later** leaves at any point, and that browser shows a banner on the company's pages,
+for its owners and admins, until the set-up is finished or dismissed.
+
+| Step           | What it does                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name           | Makes the company, with Peter in it.                                                                                                                                                                                                                         |
+| What it is for | A few sentences, kept on the company (`settings.purpose`). It is Peter's brief: `POST /drafts/org` with no brief uses it.                                                                                                                                    |
+| Tools          | The web connection, then the connector catalog. A token is set once through `PUT /secrets/:name` and kept by name; a sign-in goes to the connector's own site and comes back to this step. All of it is Settings > Connections afterwards.                   |
+| Models         | What Peter plans with, from what works where the board runs (`settings.planner`), and Settings > Models for the company's own accounts.                                                                                                                      |
+| Peter's draft  | Peter proposes the departments, teammates, personas and tools. Each tool shows as granted on accept, to read or to ask before writing, or as not connected. Accepting creates the team and grants the connected tools; the Company page is next, for a goal. |
+
+What a board's operator decides shows in the Tools step: a connector that signs in by OAuth, and any pasted
+token, need the secret store (`ROSTERDOCK_SECRET_STORE`); a connector that runs as a command needs its line
+in `ROSTERDOCK_STDIO_COMMANDS`; a private address needs `ROSTERDOCK_PRIVATE_DESTINATIONS`. The step names
+the setting when one stands in the way.
 
 ## Changing the company from files
 
@@ -306,6 +327,26 @@ change and remove providers; everyone in the company sees them by name.
   Removing asks first, and says the key stays in the company's secrets; Archive keeps everything. Without a
   secret store a company pastes no key: it names one you share, and the page says so. With no name shared
   either, the form says so where the key would go, and adds only a compatible server that takes no key.
+- Check, on a provider's card (`POST /api/companies/:companyId/model-providers/:providerId/check`, owners
+  and admins), asks the provider which models its key reaches, with one call that spends no tokens: for an
+  Anthropic provider today, `GET https://api.anthropic.com/v1/models`. The other kinds get theirs once their
+  answers are recorded for the board's tests (`docs/plan.html`, Company model providers): OpenAI's and a
+  compatible server's `/models`, an Azure resource's `/openai/v1/models`, Bedrock's system inference profiles
+  and on-demand foundation models in the region; until then the board does not call them (409), and their
+  cards say Check is not available yet. The board makes the call itself, with the key resolved for the company (its own secret,
+  then a name you share) and sent only in the header its kind takes, through the check a connection's address
+  gets: a name that has moved to a private address you do not list is refused at the call, a redirect is not
+  followed, and the answer is capped. Your own Anthropic settings where the board runs (`ANTHROPIC_BASE_URL`,
+  `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_LOG`) never apply to a company's key. A key
+  the provider refuses is said in the board's words, never in the provider's, which can name part of the key;
+  a secret that is not one line of printable text is not sent, and the check names only its name.
+  The card says when it was checked and what it found, marks a model on the list that the key does not
+  reach, and offers the models it reaches when one is added; Check itself adds no model and takes none off.
+  A change to where a provider is reached (its address, region, header or key's name) clears its last check,
+  and a check that finds the provider changed while it was made is not kept (409, check again).
+  An Azure resource lists the models it offers, not its deployments, so nothing is offered there. The
+  provider's hosts are public, on 443: with `networkPolicy.enabled`, a private server's port goes in
+  `networkPolicy.board.egressPorts` (11434 for Ollama), as a listed destination's does.
 - `board.modelProviders` (`ROSTERDOCK_MODEL_PROVIDERS`) lists the kinds a company may add: `anthropic`,
   `openai`, `azure_openai`, `bedrock`, `openai_compatible`, and `board`, which lends the board's own models to
   every company. Empty: all of them. `[board]` alone: no company providers. The board does not start on an

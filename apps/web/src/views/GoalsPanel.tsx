@@ -21,6 +21,7 @@ import type {
 import { Avatar, Button, CtaCard, Empty, Field, Pill, SectionHeader, Thinking } from "../components/ui.tsx";
 import { cn } from "../lib/cn.ts";
 import { relativeTime } from "../lib/format.ts";
+import { DraftGrants } from "../setup/SetupSteps.tsx";
 import { money } from "./CostsView.tsx";
 import { fmtTokens } from "./RunPanel.tsx";
 
@@ -539,7 +540,7 @@ export function GoalsSection({
   );
 }
 
-function OrgDraft({ proposal }: { proposal: OrgProposal }) {
+function OrgDraft({ proposal, toolboxes }: { proposal: OrgProposal; toolboxes: Draft["toolboxes"] }) {
   return (
     <>
       <span className="text-[13px] text-ink-2">{proposal.summary}</span>
@@ -565,9 +566,7 @@ function OrgDraft({ proposal }: { proposal: OrgProposal }) {
             ))}
           </div>
           {d.toolbox.length ? (
-            <span className="text-[12px] text-muted">
-              Toolbox recommended: {d.toolbox.join(", ")}. Nothing is granted until you approve it.
-            </span>
+            <DraftGrants tools={toolboxes.find((b) => b.department === d.name)?.tools ?? []} />
           ) : null}
         </div>
       ))}
@@ -644,7 +643,7 @@ export function DraftsSection({
               </Pill>
             </div>
             {d.kind === "org" ? (
-              <OrgDraft proposal={d.proposal as OrgProposal} />
+              <OrgDraft proposal={d.proposal as OrgProposal} toolboxes={d.toolboxes} />
             ) : (
               <AuditDraft report={d.proposal as AuditReport} />
             )}

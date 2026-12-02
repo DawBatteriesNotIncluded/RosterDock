@@ -350,8 +350,10 @@ describe("Peter's loop", () => {
   it("writes the re-plan note with the model, and escalates when the model says a person must act", async () => {
     const { api, base, companyId } = await seedCompany(modelBoard, "l7@example.com");
     await team(api, base);
-    // Plan by heuristic (the fake answers 500 with nothing queued), then fail the run.
+    // Plan by role (the company plans without a model for this one goal), then fail the run with a model on.
+    await api.patch(base, { settings: { planner: { via: "none" } } });
     const goal = (await api.post(`${base}/goals`, { text: "Digest with the model." })).body;
+    await api.patch(base, { settings: {} });
     // The note is written with the teammate's own model and names who reads it.
     const ricky = goal.tasks[0].assignee.id;
     await api.patch(`${base}/teammates/${ricky}`, { model: "claude-haiku-4-5-20251001" });

@@ -223,7 +223,8 @@ export interface Client {
   /** Raise or lower a goal's caps; the token cap is the project's lifetime budget. */
   updateGoalCaps(companyId: string, goalId: string, caps: UpdateGoalCapsInput): Promise<GoalDetail>;
   drafts(companyId: string): Promise<Draft[]>;
-  proposeOrg(companyId: string, brief: string): Promise<Draft>;
+  /** Peter drafts departments and teammates from a brief; with none, from what the company is for. */
+  proposeOrg(companyId: string, brief?: string): Promise<Draft>;
   auditCompany(companyId: string): Promise<Draft>;
   acceptDraft(companyId: string, draftId: string): Promise<Draft>;
   rejectDraft(companyId: string, draftId: string): Promise<Draft>;
@@ -272,6 +273,8 @@ export interface Client {
     input: UpdateModelProviderInput,
   ): Promise<ModelProvider>;
   deleteModelProvider(companyId: string, providerId: string): Promise<void>;
+  /** Check: does its key work, and which models does it reach? The outcome lands on the provider's lastCheck. */
+  checkModelProvider(companyId: string, providerId: string): Promise<ModelProvider>;
   deleteConnection(companyId: string, connectionId: string): Promise<void>;
   updateCompany(companyId: string, input: { settings?: Record<string, unknown> }): Promise<Company>;
   /** One image of the office pack, as base64 PNG; the board keeps it and names it in settings.officePack. */
@@ -367,7 +370,7 @@ export const httpClient: Client = {
   artifactDownloadUrl: (id, r, a) => `${c(id)}/runs/${r}/artifacts/${a}/download`,
   updateGoalCaps: (id, g, caps) => request("PATCH", `${c(id)}/goals/${g}/caps`, caps),
   drafts: (id) => request("GET", `${c(id)}/drafts`),
-  proposeOrg: (id, brief) => request("POST", `${c(id)}/drafts/org`, { brief }),
+  proposeOrg: (id, brief) => request("POST", `${c(id)}/drafts/org`, brief ? { brief } : {}),
   auditCompany: (id) => request("POST", `${c(id)}/drafts/audit`, {}),
   acceptDraft: (id, d) => request("POST", `${c(id)}/drafts/${d}/accept`, {}),
   rejectDraft: (id, d) => request("POST", `${c(id)}/drafts/${d}/reject`, {}),
@@ -396,6 +399,7 @@ export const httpClient: Client = {
   checkNewModelProvider: (id, input) => request("POST", `${c(id)}/model-providers/check-new`, input),
   updateModelProvider: (id, pid, input) => request("PATCH", `${c(id)}/model-providers/${pid}`, input),
   deleteModelProvider: (id, pid) => request("DELETE", `${c(id)}/model-providers/${pid}`),
+  checkModelProvider: (id, pid) => request("POST", `${c(id)}/model-providers/${pid}/check`, {}),
   deleteConnection: (id, cn) => request("DELETE", `${c(id)}/connections/${cn}`),
   updateCompany: (id, input) => request("PATCH", c(id), input),
   putOfficeImage: (id, name, content) => request("PUT", `${c(id)}/office/images/${name}`, { content }),

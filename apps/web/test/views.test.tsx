@@ -34,6 +34,7 @@ import { messageWithIssues } from "../src/api/client.ts";
 import {
   AddWebForm,
   checkLine,
+  clientIdHint,
   confirmAsRead,
   ConnectionsPanel,
   connectionSummary,
@@ -244,10 +245,12 @@ describe("views render with sample data", () => {
     // Spend in tokens and money, the cap, and the caps control for a person who may decide.
     expect(withPeter).toContain("413.7k tokens · £1.87 · cap 2.00M");
     expect(withPeter).toContain(">Caps<");
-    // Drafts: the org proposal with its toolbox as a recommendation, and the audit's finding.
+    // Drafts: the org proposal with what accepting it grants, and the audit's finding.
     expect(withPeter).toContain("Peter proposes");
     expect(withPeter).toContain("Finn · finance analyst · lead");
-    expect(withPeter).toContain("Toolbox recommended: xero. Nothing is granted");
+    expect(withPeter).toContain("On accept, each gets");
+    expect(withPeter).toContain("xero · not connected");
+    expect(withPeter).not.toContain("Nothing is granted");
     expect(withPeter).toContain("Accept and create");
     expect(withPeter).toContain("nobody whose role reviews it");
     expect(withPeter).toContain("Design from a brief");
@@ -735,8 +738,9 @@ describe("views render with sample data", () => {
         category: "CRM",
         kind: "mcp" as const,
         transport: "http" as const,
-        urlExample: "https://mcp.hubspot.com/mcp",
-        authEnvExample: "HUBSPOT_MCP_TOKEN",
+        urlExample: "https://mcp.hubspot.com/",
+        auth: "oauth" as const,
+        clientSecretEnvExample: "HUBSPOT_MCP_CLIENT_SECRET",
         reads: [],
         writes: [],
       },
@@ -797,6 +801,14 @@ describe("views render with sample data", () => {
     // A pre-registered client's secret shows by name only.
     expect(offered).toContain("secret by name: GONG_OAUTH_CLIENT_SECRET");
     expect(offered).not.toMatch(/client-secret-|given-secret/);
+    // A catalog server that registers no clients (HubSpot) asks for the client id of an app made there.
+    expect(clientIdHint(catalog[0])).toBe(
+      "Required: HubSpot registers no clients. Make an app there with this board's /api/oauth/callback as its redirect URL, and give its client id",
+    );
+    expect(clientIdHint({ ...catalog[0]!, clientSecretEnvExample: undefined })).toBe(
+      "Empty: the board registers itself with the server",
+    );
+    expect(clientIdHint(undefined)).toBe("Empty: the board registers itself with the server");
     expect(offered).toContain("Authorise again");
     // Secrets set from here: only with a store and the loader; the section, its form and the names, never a value.
     expect(html).not.toContain("Set value");
@@ -2402,6 +2414,7 @@ describe("pure helpers", () => {
         create: async () => Promise.reject(new Error("not in this test")),
         update: async () => Promise.reject(new Error("not in this test")),
         remove: asyncNoop,
+        check: async () => Promise.reject(new Error("not in this test")),
         initial: { offered: { kinds: [], board: true }, providers: [] },
         initialSecrets: [],
         loadPrices: async () => priceFixture,

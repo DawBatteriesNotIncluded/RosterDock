@@ -6,6 +6,7 @@ import {
   UpdateGoalCapsSchema,
 } from "@rosterdock/shared";
 import type { FastifyInstance } from "fastify";
+import { HttpError } from "../http-error.js";
 import {
   answerGoal,
   createGoal,
@@ -21,7 +22,9 @@ import {
 import {
   acceptDraft,
   auditCompany,
-  draftToJson,
+  companyPurpose,
+  describeDraft,
+  describeDrafts,
   listDrafts,
   proposeOrg,
   rejectDraft,
@@ -134,17 +137,21 @@ export function registerPeterRoutes(app: FastifyInstance, deps: PeterDeps, plann
     },
   );
 
-  // Peter as architect: drafts a person accepts. Nobody is granted a tool here.
+  // Peter as architect: drafts a person accepts. An org draft says what accepting it would grant, and
+  // accepting grants it (peter/architect.ts).
   app.get("/api/companies/:companyId/drafts", { config: { action: "company.read" } }, async (req) => {
-    return (await listDrafts(deps.db, req.companyId)).map(draftToJson);
+    return describeDrafts(deps.db, req.companyId, await listDrafts(deps.db, req.companyId));
   });
   app.post(
     "/api/companies/:companyId/drafts/org",
     { config: { action: "department.manage" } },
     async (req, reply) => {
       const body = parseBody(ProposeOrgSchema, req.body);
+      // With no brief, what the company is for is the brief (setting up a new company, docs/m7.md).
+      const brief = body.brief ?? (await companyPurpose(deps.db, req.companyId));
+      if (brief.length < 3) throw new HttpError(400, "say what the company is for first, or give a brief");
       reply.code(201);
-      return draftToJson(await proposeOrg(deps, req.companyId, body.brief));
+      return describeDraft(deps.db, req.companyId, await proposeOrg(deps, req.companyId, brief));
     },
   );
   app.post(
@@ -152,7 +159,7 @@ export function registerPeterRoutes(app: FastifyInstance, deps: PeterDeps, plann
     { config: { action: "department.manage" } },
     async (req, reply) => {
       reply.code(201);
-      return draftToJson(await auditCompany(deps, req.companyId));
+      return describeDraft(deps.db, req.companyId, await auditCompany(deps, req.companyId));
     },
   );
   app.post(
@@ -160,7 +167,11 @@ export function registerPeterRoutes(app: FastifyInstance, deps: PeterDeps, plann
     { config: { action: "department.manage" } },
     async (req) => {
       const id = uuidParam((req.params as { draftId: string }).draftId, "draftId");
-      return draftToJson(await acceptDraft(deps, req.companyId, req.principal.actor, id));
+      return describeDraft(
+        deps.db,
+        req.companyId,
+        await acceptDraft(deps, req.companyId, req.principal.actor, id),
+      );
     },
   );
   app.post(
@@ -168,7 +179,11 @@ export function registerPeterRoutes(app: FastifyInstance, deps: PeterDeps, plann
     { config: { action: "department.manage" } },
     async (req) => {
       const id = uuidParam((req.params as { draftId: string }).draftId, "draftId");
-      return draftToJson(await rejectDraft(deps, req.companyId, req.principal.actor, id));
+      return describeDraft(
+        deps.db,
+        req.companyId,
+        await rejectDraft(deps, req.companyId, req.principal.actor, id),
+      );
     },
   );
 

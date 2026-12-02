@@ -7,6 +7,7 @@ import type {
   DiffHunk,
   DiffLine,
   EventRecord,
+  ListedModel,
   PlannerKind,
   PlannerSettings,
   ProviderKind,
@@ -324,7 +325,15 @@ export interface ModelProvider {
   enabled: boolean;
   /** Whether the operator still offers its kind; one no longer offered is kept, unused. */
   offered: boolean;
-  lastCheck: { ok: boolean; at: string; latencyMs: number; detail: string | null; listed: number } | null;
+  /** The last Check: whether the key worked, why not, and the models it reaches (`models`, for a person to add). */
+  lastCheck: {
+    ok: boolean;
+    at: string;
+    latencyMs: number;
+    detail: string | null;
+    listed: number;
+    models?: ListedModel[];
+  } | null;
   archivedAt: string | null;
   createdBy: ActorRef;
   createdAt: string;
@@ -384,6 +393,8 @@ export interface CatalogEntry {
   authEnvExample?: string;
   /** "oauth": the server authorises by OAuth only. */
   auth?: "oauth";
+  /** With "oauth", for a server that registers no clients: a person brings a client id; a NAME example for its secret. */
+  clientSecretEnvExample?: string;
   docsUrl?: string;
   reads: string[];
   writes: string[];
@@ -569,7 +580,7 @@ export interface ProposedDepartment {
   name: string;
   writePolicy: WritePolicy;
   policy: string;
-  /** MCP servers by name: a recommendation, granted by nobody until approvals (M5). */
+  /** Connections by name. Accepting the draft grants the ones the company has (`Draft.toolboxes`). */
   toolbox: string[];
   teammates: ProposedTeammate[];
 }
@@ -591,6 +602,12 @@ export interface AuditReport {
   findings: AuditFinding[];
 }
 
+/** One department's toolbox on a draft; `connection` and `mode` are null for a tool the company has not connected. */
+export interface DraftToolbox {
+  department: string;
+  tools: { name: string; connection: string | null; mode: "read" | "ask" | null }[];
+}
+
 /** What Peter proposes as architect; a person accepts it. */
 export interface Draft {
   id: string;
@@ -604,7 +621,13 @@ export interface Draft {
   createdBy: ActorRef;
   decidedBy: ActorRef | null;
   decidedAt: string | null;
-  outcome: { departments: { id: string; name: string }[]; teammates: { id: string; name: string }[] } | null;
+  outcome: {
+    departments: { id: string; name: string }[];
+    teammates: { id: string; name: string }[];
+    toolboxes?: DraftToolbox[];
+  } | null;
+  /** An org draft's toolboxes: what accepting it now would grant while it is open, what it granted after. */
+  toolboxes: DraftToolbox[];
   createdAt: string;
   updatedAt: string;
 }

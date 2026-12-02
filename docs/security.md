@@ -34,16 +34,23 @@ model output on their cluster.
   given a value, `OPENAI_API_KEY=…`, among them), a run of hex such as a 32-character Azure key, or a long run
   in mixed case that reads as random; a label refuses the same. A
   refusal never repeats what was sent. An endpoint a company gives is checked as a connection's URL is (What a
-  company's connections reach). Owners and admins manage providers (`model.manage`). Nothing resolves a
-  provider's names yet: teammates still think with the board's own models.
+  company's connections reach). Owners and admins manage providers (`model.manage`). Only Check resolves a
+  provider's key yet, on the board: the value is read from the company's secrets (or a name the operator
+  shares) for that one call, sent only in its kind's header to the provider's host, checked again by the
+  address guard with no redirect followed, and never kept, logged or put in an event; the board's own
+  Anthropic settings (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_CUSTOM_HEADERS`) are not
+  read for it. What a provider answers to a refused key, which can name part of the key, is never kept or
+  shown: the board says it in its own words. Teammates still think with the board's own models.
 
 - **External writes are propose, approve, execute.** A teammate proposes the exact payload; the board
   stores it with its sha256; a person approves; the executor re-hashes the stored payload and sends those
   bytes or nothing. There is one door (`callConnectionTool`) with two callers: the broker's read path and
   the approval executor. The worker starts every engine with the board as its only MCP server.
-- **Teammates never mark Done.** An approved review does; a person can veto any review. While a blocking
-  check of the round has failed (the credential scan of the diff, the repository's tests), a teammate
-  reviewer cannot approve: a person may, and the approval's event names each check they approved over.
+- **Teammates never mark Done.** An approved review does; a person can veto any review. No teammate who did
+  the work decides its review: one whose task run on the task completed, for round 1 or for a later round
+  after changes were requested, can neither approve, score nor send it back. While a blocking check of the
+  round has failed (the credential scan of the diff, the repository's tests), a teammate reviewer cannot
+  approve: a person may, and the approval's event names each check they approved over.
 - **Policy only narrows.** A teammate's toolbox is the ceiling (a connection with a mode, and optionally
   only some of its tools: the rest are never listed to that teammate and refused if called); the
   department's write policy and the project's client policy tighten it and never widen it. Files import
@@ -303,6 +310,9 @@ their own, each with its own database and workers.
   each attempt. A run whose changes stand on another commit (it checked out another ref, or committed) fails at
   the read-back, and a pull request on any other base is refused, so it never carries commits its review did not
   show. A run an older worker did reported none, and its pull request is refused.
+- A pull request goes from the board's own branch, `rosterdock/task-N`, into the project's default branch, and
+  the board's own branches are the only ones it writes. No default branch is under `rosterdock/`: a project,
+  or a goal that opens one, is refused one, and a project saved with one before gets no pull request into it.
 - A run delivers files, never links. The worker reads a declared output, a changed file, the handover and
   `blocked.md` only as a regular file inside the run's directory, reached without a symbolic link. A link
   (`report.md -> /proc/self/environ`, a linked directory on the way) or a path out of the directory is never
@@ -432,9 +442,12 @@ their own, each with its own database and workers.
   while the operator lists a range it could resolve into). The row changes first, with its event, to the new issuer
   and no authorisation; then the store loses the kept tokens, and the client secret too if the issuer
   changed. Every store entry names the issuer it came from, and only the row's issuer's entry is sent or
-  refreshed, so a refresh that lands late never hands one server's tokens or secret to another. A client id
-  a person gave is never carried to another issuer: Authorise refuses, and the connection is added again
-  with a client id registered there. An authorisation in progress is bound to the issuer it was started
+  refreshed, so a refresh that lands late never hands one server's tokens or secret to another. The board
+  registers itself as a client where the authorization server takes registrations; one that takes none
+  (HubSpot's, which the catalog's entry says) needs the client id of an app a person made there, with the
+  board's `<public URL>/api/oauth/callback` as its redirect URL, and that app's secret by name: a company
+  secret or a name the board shares, never a value. A client id a person gave is never carried to another
+  issuer: Authorise refuses, and the connection is added again with a client id registered there. An authorisation in progress is bound to the issuer it was started
   at: a person who comes back after the connection moved is refused and asked to authorise again, and the
   code and its PKCE verifier never go to the new server. Which authorization server it names stays the
   server's choice, and a person consents on that server's page before any token is issued.
