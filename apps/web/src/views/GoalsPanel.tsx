@@ -5,6 +5,7 @@
 // card shows what Peter proposes (departments, teammates, toolboxes as
 // recommendations) or found (an audit), with Accept and Not now.
 import type { UpdateGoalCapsInput } from "@rosterdock/shared";
+import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type {
   Artifact,
@@ -17,7 +18,8 @@ import type {
   OrgProposal,
   Task,
 } from "../api/types.ts";
-import { Avatar, Button, Empty, Pill, Thinking } from "../components/ui.tsx";
+import { Avatar, Button, CtaCard, Empty, Field, Pill, SectionHeader, Thinking } from "../components/ui.tsx";
+import { cn } from "../lib/cn.ts";
 import { relativeTime } from "../lib/format.ts";
 import { money } from "./CostsView.tsx";
 import { fmtTokens } from "./RunPanel.tsx";
@@ -97,32 +99,47 @@ export function publishedVerdict(
 
 function FileRow({ f, access }: { f: GoalFile; access: GoalResultAccess }) {
   const [open, setOpen] = useState<Artifact | null>(null);
+  // Opening is a request to the board: say so while it runs, and say so when it fails (Open tries again).
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toggle = () => {
+    if (open) return setOpen(null);
+    setLoading(true);
+    setError(null);
+    void access
+      .loadArtifact(f.runId, f.artifactId)
+      .then(setOpen)
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setLoading(false));
+  };
   return (
     <div className="flex flex-col gap-1.5">
       <div className="outfile">
         <span className="flex min-w-0 flex-col">
-          <span className="mono truncate text-[12px]">{f.path}</span>
+          <span className="mono truncate text-[12px]" title={f.path}>
+            {f.path}
+          </span>
           <span className="text-[11px] text-muted">{size(f.bytes)}</span>
         </span>
-        <span className="flex items-center gap-3 text-[12px]">
+        <span className="flex items-center gap-2">
           {f.binary ? null : (
-            <button
-              onClick={() =>
-                open ? setOpen(null) : void access.loadArtifact(f.runId, f.artifactId).then(setOpen)
-              }
-            >
-              <span className="text-accent">{open ? "Close" : "Open"}</span>
-            </button>
+            <Button size="sm" disabled={loading} onClick={toggle}>
+              {open ? "Close" : "Open"}
+            </Button>
           )}
-          <a className="text-accent" href={access.downloadUrl(f.runId, f.artifactId)} download>
+          <a className="btn ghost sm" href={access.downloadUrl(f.runId, f.artifactId)} download>
             Download
           </a>
         </span>
       </div>
       {open ? (
-        <pre className="action-json" style={{ whiteSpace: "pre-wrap", maxHeight: 420 }}>
+        <pre className="action-json goal-file">
           {open.content ?? "(stored in object storage; download it to read it)"}
         </pre>
+      ) : loading ? (
+        <span className="hint">Loading…</span>
+      ) : error ? (
+        <span className="hint">Could not load the file: {error}</span>
       ) : null}
     </div>
   );
@@ -139,15 +156,36 @@ export function GoalResultPanel({
   initial?: GoalResult;
 }) {
   const [result, setResult] = useState<GoalResult | null>(initial ?? null);
+  const [error, setError] = useState<string | null>(null);
   const [showSupporting, setShowSupporting] = useState(false);
   useEffect(() => {
-    if (!initial) void access.load(goalId).then(setResult);
+    if (initial) return;
+    setError(null);
+    let alive = true;
+    void access
+      .load(goalId)
+      .then((r) => alive && setResult(r))
+      .catch((err: Error) => alive && setError(err.message));
+    return () => {
+      alive = false;
+    };
   }, [goalId]);
-  if (!result) return <span className="hint">Loading the result…</span>;
+  // A failed load says so instead of loading for ever; hiding the result and showing it again tries again.
+  if (!result)
+    return (
+      <span className="hint">{error ? `Could not load the result: ${error}` : "Loading the result…"}</span>
+    );
   const files = [...result.delivered, ...result.supporting].reduce((n, t) => n + t.files.length, 0);
   return (
     <div className="flex flex-col gap-2.5 border-t border-[var(--border-soft)] pt-2.5">
-      <span className="eyebrow">What it delivered</span>
+      <div className="row">
+        <span className="eyebrow">What it delivered</span>
+        {files ? (
+          <a className="btn ghost sm" href={access.zipUrl(goalId)} download>
+            Download all ({files} {files === 1 ? "file" : "files"})
+          </a>
+        ) : null}
+      </div>
       {result.delivered.length === 0 ? <span className="hint">No task of this goal is Done yet.</span> : null}
       {result.delivered.map((t) => (
         <div key={t.taskId} className="flex flex-col gap-1.5">
@@ -188,11 +226,9 @@ export function GoalResultPanel({
       ) : null}
       {result.supporting.length ? (
         <>
-          <button className="self-start" onClick={() => setShowSupporting(!showSupporting)}>
-            <span className="text-[12px] text-accent">
-              {showSupporting ? "Hide" : "Show"} the work on the way ({result.supporting.length}{" "}
-              {result.supporting.length === 1 ? "task" : "tasks"})
-            </span>
+          <button className="link self-start text-[13px]" onClick={() => setShowSupporting(!showSupporting)}>
+            {showSupporting ? "Hide" : "Show"} the work on the way ({result.supporting.length}{" "}
+            {result.supporting.length === 1 ? "task" : "tasks"})
           </button>
           {showSupporting
             ? result.supporting.map((t) => (
@@ -207,11 +243,6 @@ export function GoalResultPanel({
               ))
             : null}
         </>
-      ) : null}
-      {files ? (
-        <a className="btn sm self-start" href={access.zipUrl(goalId)} download>
-          Download all ({files} {files === 1 ? "file" : "files"})
-        </a>
       ) : null}
     </div>
   );
@@ -253,23 +284,20 @@ function CapsEditor({
     >
       <span className="text-[12px] font-semibold">Caps</span>
       <div className="caps-grid">
-        <label className="field">
-          <span className="text-[12px] text-muted">Tasks at most</span>
+        <Field label="Tasks at most">
           <input className="mono" value={maxTasks} onChange={(e) => setMaxTasks(digits(e.target.value))} />
-        </label>
-        <label className="field">
-          <span className="text-[12px] text-muted">Follow-ups deep</span>
+        </Field>
+        <Field label="Follow-ups deep">
           <input className="mono" value={maxDepth} onChange={(e) => setMaxDepth(digits(e.target.value))} />
-        </label>
-        <label className="field">
-          <span className="text-[12px] text-muted">Token cap</span>
+        </Field>
+        <Field label="Token cap">
           <input
             className="mono"
             value={tokens}
             placeholder="none"
             onChange={(e) => setTokens(digits(e.target.value))}
           />
-        </label>
+        </Field>
       </div>
       <span className="text-[12px] text-muted">
         Teammates cannot file tasks past these; the token cap is the project's lifetime budget.
@@ -326,14 +354,14 @@ function GoalCard({
   const joined = goal.openedProject ? null : data.projects.find((p) => p.id === goal.projectId);
   const tone = goalTone(goal, progress.tasks);
   return (
-    <div className="card goal-card">
-      <div className="row">
-        <button className="goal-title" onClick={() => onOpen(goal.projectId)}>
+    <div className={cn("card goal-card", showResult && "expanded")}>
+      <div className="row goal-head">
+        <button className="goal-title" title={goal.title} onClick={() => onOpen(goal.projectId)}>
           {goal.title}
         </button>
         <Pill tone={tone}>{tone === "ok" ? "Live" : GOAL_LABEL[goal.status]}</Pill>
       </div>
-      <span className="text-[12px] text-muted">
+      <span className="text-[13px] text-ink-2">
         {joined ? `In ${joined.name} · ` : ""}
         {dept ? `${dept.name} · ` : ""}
         {progress.total
@@ -410,30 +438,32 @@ function GoalCard({
           onClose={() => setEditingCaps(false)}
         />
       ) : null}
-      <div className="row">
+      <div className="goal-foot">
         <span className="text-[12px] text-muted">
-          {goal.status === "done" ? "Cost" : "So far"}: {goalSpendLine(goal)}
+          {goal.status === "done" ? "Cost" : "So far"}: <span className="mono">{goalSpendLine(goal)}</span>
           {goal.planner
             ? ` · planned by ${goal.planner.startsWith("model") ? "Peter's model" : "Peter's rules"}`
             : ""}
         </span>
-        {capsEditable && !editingCaps ? (
-          <button className="link text-[12px]" onClick={() => setEditingCaps(true)}>
-            Caps
-          </button>
+        {(capsEditable && !editingCaps) || (results && progress.done) ? (
+          <span className="ml-auto flex gap-2">
+            {capsEditable && !editingCaps ? (
+              <Button size="sm" onClick={() => setEditingCaps(true)}>
+                Caps
+              </Button>
+            ) : null}
+            {results && progress.done ? (
+              <Button size="sm" onClick={() => setShowResult(!showResult)}>
+                {showResult
+                  ? "Hide the result"
+                  : goal.status === "done"
+                    ? "See the result"
+                    : "What it has delivered"}
+              </Button>
+            ) : null}
+          </span>
         ) : null}
       </div>
-      {results && progress.done ? (
-        <button className="self-start" onClick={() => setShowResult(!showResult)}>
-          <span className="text-[12px] text-accent">
-            {showResult
-              ? "Hide the result"
-              : goal.status === "done"
-                ? "See the result"
-                : "What it has delivered"}
-          </span>
-        </button>
-      ) : null}
       {results && showResult ? <GoalResultPanel goalId={goal.id} access={results} /> : null}
     </div>
   );
@@ -462,15 +492,15 @@ export function GoalsSection({
   const goals = [...data.goals].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
   const shown = goals.filter((g) => g.status !== "stopped");
   return (
-    <>
-      <div className="row">
-        <span className="eyebrow">Goals</span>
-        <span className="text-[12px] text-muted">
-          {data.goals.filter((g) => g.status === "needs_you").length
+    <section className="page-section">
+      <SectionHeader
+        title="Goals"
+        meta={
+          data.goals.filter((g) => g.status === "needs_you").length
             ? `${data.goals.filter((g) => g.status === "needs_you").length} need you`
-            : `${data.goals.filter((g) => g.status === "active").length} in progress`}
-        </span>
-      </div>
+            : `${data.goals.filter((g) => g.status === "active").length} in progress`
+        }
+      />
       <div className="goals">
         {shown.map((g) => (
           <GoalCard
@@ -485,15 +515,27 @@ export function GoalsSection({
             {...(results ? { results } : {})}
           />
         ))}
+        {/* The next goal is one click from the goals: a card that says what happens while there are none,
+            then a quiet tile after them. Goals that need you still sort first. */}
         {shown.length === 0 ? (
-          <Empty>
-            <button className="btn primary" onClick={onNewGoal}>
-              Hand Peter a goal
-            </button>
-          </Empty>
-        ) : null}
+          <CtaCard
+            layout="row"
+            icon={<Plus size={20} strokeWidth={2} />}
+            title="Hand Peter a goal"
+            description="Say what you want done and Peter splits it into tasks for your teammates."
+            onClick={onNewGoal}
+          />
+        ) : (
+          <CtaCard
+            layout="tile"
+            tone="quiet"
+            icon={<Plus size={20} strokeWidth={2} />}
+            title="Hand Peter a goal"
+            onClick={onNewGoal}
+          />
+        )}
       </div>
-    </>
+    </section>
   );
 }
 
@@ -577,20 +619,20 @@ export function DraftsSection({
     }
   };
   return (
-    <>
-      <div className="row mt-1.5">
-        <span className="eyebrow">Peter proposes</span>
-        {canDecide ? (
-          <div className="flex gap-2">
-            <Button size="sm" disabled={auditing} onClick={() => void audit()}>
-              Audit the company
-            </Button>
-            <Button size="sm" onClick={onDesign}>
-              Design from a brief
-            </Button>
-          </div>
-        ) : null}
-      </div>
+    <section className="page-section">
+      <SectionHeader
+        title="Peter proposes"
+        actions={
+          canDecide ? (
+            <>
+              <Button disabled={auditing} onClick={() => void audit()}>
+                Audit the company
+              </Button>
+              <Button onClick={onDesign}>Design from a brief</Button>
+            </>
+          ) : null
+        }
+      />
       {auditing ? <Thinking>Peter is auditing the company; his findings appear here…</Thinking> : null}
       <div className="flex flex-col gap-2.5">
         {proposed.map((d) => (
@@ -619,12 +661,11 @@ export function DraftsSection({
           </div>
         ))}
         {proposed.length === 0 ? (
-          <span className="text-[12px] text-muted">
-            Nothing waiting. Ask Peter to design a department from a brief, or to audit the company as it
-            stands.
-          </span>
+          <Empty variant="section" title="Nothing waiting.">
+            Ask Peter to design a department from a brief, or to audit the company as it stands.
+          </Empty>
         ) : null}
       </div>
-    </>
+    </section>
   );
 }

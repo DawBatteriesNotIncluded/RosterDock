@@ -1,7 +1,7 @@
 import type { CompanyData } from "../api/types.ts";
-import { Avatar, Empty, Topbar } from "../components/ui.tsx";
-import { cn } from "../lib/cn.ts";
-import { describeEvent, relativeTime } from "../lib/format.ts";
+import { Empty, Topbar } from "../components/ui.tsx";
+import { describeEvent, opensSomething, stillNeedsYou, type Sentence } from "../lib/format.ts";
+import { FeedRow } from "./FeedRow.tsx";
 
 export function ActivityView({
   data,
@@ -10,7 +10,7 @@ export function ActivityView({
 }: {
   data: CompanyData;
   meId?: string;
-  onOpen(go: { taskId?: string; reviewId?: string } | undefined): void;
+  onOpen(go: Sentence["go"]): void;
 }) {
   return (
     <>
@@ -20,30 +20,23 @@ export function ActivityView({
           <div className="feed">
             {data.events.map((ev) => {
               const s = describeEvent(ev, data, meId);
-              const actor = ev.actor;
-              const teammate =
-                actor?.kind === "teammate" ? data.teammates.find((t) => t.id === actor.id) : undefined;
-              const name =
-                teammate?.name ?? data.members.find((m) => m.userId === actor?.id)?.name ?? "RosterDock";
+              const opens = opensSomething(s.go);
               return (
-                <button
+                <FeedRow
                   key={ev.id}
-                  className={cn("feed-item", s.attention && "attention")}
-                  onClick={() => onOpen(s.go)}
-                >
-                  <Avatar
-                    name={name}
-                    handle={teammate?.handle}
-                    you={actor?.kind === "user" && actor.id === meId}
-                  />
-                  <div>
-                    <div className="txt">{s.text}</div>
-                    <div className="meta">{relativeTime(ev.createdAt)}</div>
-                  </div>
-                </button>
+                  ev={ev}
+                  data={data}
+                  meId={meId}
+                  text={s.text}
+                  attention={!!s.attention && stillNeedsYou(ev, data)}
+                  onOpen={opens ? () => onOpen(s.go) : undefined}
+                  chevron={opens}
+                />
               );
             })}
-            {data.events.length === 0 ? <Empty>No activity in this company yet.</Empty> : null}
+            {data.events.length === 0 ? (
+              <Empty variant="section" title="No activity in this company yet." />
+            ) : null}
           </div>
         </div>
       </div>

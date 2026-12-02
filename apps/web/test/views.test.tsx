@@ -7,7 +7,13 @@ import type { Approval, CompanyData, PlannerInfo } from "../src/api/types.ts";
 import { describe, expect, it } from "vitest";
 import { Shell } from "../src/components/Shell.tsx";
 import { Avatar, elapsedLabel, Thinking, Topbar } from "../src/components/ui.tsx";
-import { describeEvent, engineChoices, relativeTime, teammateStatus } from "../src/lib/format.ts";
+import {
+  describeEvent,
+  engineChoices,
+  relativeTime,
+  stillNeedsYou,
+  teammateStatus,
+} from "../src/lib/format.ts";
 import {
   CreateDepartmentModal,
   CreateTaskModal,
@@ -233,6 +239,8 @@ describe("views render with sample data", () => {
     expect(withPeter).toContain("Which bank accounts are in scope?");
     expect(withPeter).toContain("Answer");
     expect(withPeter).toContain("1 need you");
+    // With goals, handing Peter the next one stays in the Goals grid as a quiet tile after them.
+    expect(withPeter).toContain("Hand Peter a goal");
     // Spend in tokens and money, the cap, and the caps control for a person who may decide.
     expect(withPeter).toContain("413.7k tokens · £1.87 · cap 2.00M");
     expect(withPeter).toContain(">Caps<");
@@ -257,7 +265,8 @@ describe("views render with sample data", () => {
     expect(html).toContain("Peter · Lead");
     expect(html).toContain("VMS architecture map");
     expect(html).toContain("Happening now");
-    expect(html).toContain("Ricky created #144");
+    // Who did it is in bold, the rest of the sentence after it.
+    expect(html).toContain('<b class="font-semibold">Ricky</b> created #144');
   });
 
   it("Board view has five columns including Blocked, and the drawer for the selected task", () => {
@@ -612,10 +621,15 @@ describe("views render with sample data", () => {
     expect(html).toContain("Cody · n8n engineer · Engineering");
     expect(html).toContain("#144");
     expect(html).toContain("sha256 9f2c4d1a0b7e");
-    // The decided card fades and carries the note, which ends the sentence with its own full stop.
+    // The decided card sits under Decided, quieter, and carries the note, which ends the sentence with its own
+    // full stop. Its outcome comes before the exact action.
     expect(html).toContain("approval decided");
+    expect(html).toContain(">Decided</span>");
     expect(html).toContain(
       "Not until the first digest is approved. Nothing was sent; Peter re-plans the task.",
+    );
+    expect(html.indexOf("Nothing was sent; Peter re-plans the task.")).toBeLessThan(
+      html.indexOf("slack · post_message"),
     );
     expect(html).not.toContain("approved..");
     const failed = render(
@@ -814,11 +828,14 @@ describe("views render with sample data", () => {
     expect(html).toContain("Switch on");
     expect(html).toContain("HubSpot · CRM");
     expect(html).toContain("Add connection");
+    expect(html).toContain('aria-labelledby="add-connection-title"');
+    expect(html).toContain('class="section-title">Add a connection</h2>');
     expect(html).toContain("OpenAPI service");
     expect(html).not.toMatch(/xox[a-z]-|sk-live/);
     expect(connectionSummary(connectionFixtures[0]!)).toContain("discovered");
     const viewer = render(<ConnectionsPanel {...props} canEdit={false} />);
     expect(viewer).not.toContain("Add connection");
+    expect(viewer).not.toContain("Add a connection");
     expect(viewer).not.toContain("Discover");
     // A tool a person switched off counts as neither read nor write. (The chips with their switches sit
     // behind the card's expand click, out of a string render's reach.)
@@ -1088,6 +1105,16 @@ describe("views render with sample data", () => {
     expect(capFor(connectionsFixture.projects[0]!.clientPolicy, "hubspot")).toBe("");
     const empty = render(<ClientPoliciesPanel data={fixture} canEdit saveClientPolicy={asyncNoop} />);
     expect(empty).toContain("Add a connection first.");
+    // With connections and no project yet, it says where a row comes from.
+    const noProjects = render(
+      <ClientPoliciesPanel
+        data={{ ...connectionsFixture, projects: [] }}
+        canEdit
+        saveClientPolicy={asyncNoop}
+      />,
+    );
+    expect(noProjects).toContain("No projects yet.");
+    expect(noProjects).toContain("Add a project on the Company page and its client gets a row here.");
   });
 
   it("Teammates editor grants connections with a mode each and says policy only narrows", () => {
@@ -1118,12 +1145,117 @@ describe("views render with sample data", () => {
     expect(html).toContain("switched off in Settings");
     expect(html).toContain("This is the ceiling.");
     expect(html).not.toContain('<option value="auto"');
+    // A connection not granted shows its group headers, folded: no tool rows until opened.
+    expect(html).toContain("crm");
+    expect(html).not.toContain("list_contacts: always allow");
+    // With nobody to show, the editor's one next step is a card that hires from a template.
+    const nobody = render(
+      <TeammatesView
+        data={{ ...fixture, teammates: [] }}
+        selectedId={null}
+        onSelect={noop}
+        onHire={noop}
+        onSave={asyncNoop}
+        loadInbox={async () => ({ since: null, unread: 0, items: [] })}
+        loadPlanner={async () => plannerFixture}
+        savePlanner={asyncNoop}
+      />,
+    );
+    expect(nobody).toContain("No teammates yet.");
+    expect(nobody).toContain('class="cta-card row"');
+    expect(nobody).toContain("Hire a teammate from a template to start.");
   });
 
   it("Activity view lists events as sentences", () => {
     const html = render(<ActivityView data={fixture} onOpen={noop} />);
     expect(html).toContain("#140 is blocked: Waiting on @brody");
-    expect(html).toContain("Daniel created the company GTM Studio");
+    expect(html).toContain('<b class="font-semibold">Daniel</b> created the company GTM Studio');
+  });
+
+  it("Activity and Happening now paint amber only what still needs a person; the sentence stays", () => {
+    const ev = (type: string, subject: { kind: string; id: string }, payload: Record<string, unknown>) =>
+      ({
+        id: `ev-${type}`,
+        companyId: fixture.company.id,
+        seq: 9,
+        type: type as never,
+        actor: null,
+        subject: subject as never,
+        payload,
+        createdAt: "2026-09-12T04:00:00.000Z",
+      }) as const;
+    const review = { ...reviewListFixture[0]!, reviewer: null };
+    const hubspot = connectionFixtures[0]!;
+    const opened = ev(
+      "review.opened",
+      { kind: "review", id: review.id },
+      { taskId: review.taskId, number: 146, title: review.taskTitle, round: 1, reviewer: null },
+    );
+    const checked = ev(
+      "connection.checked",
+      { kind: "connection", id: hubspot.id },
+      { name: "hubspot", ok: false, error: "no answer" },
+    );
+    const failing = { ...hubspot, lastCheck: { ...hubspot.lastCheck!, ok: false, error: "no answer" } };
+    const waiting = { ...fixture, reviews: [review], connections: [failing], events: [opened, checked] };
+    const amber = (html: string) => html.match(/feed-item attention/g)?.length ?? 0;
+    expect(amber(render(<ActivityView data={waiting} onOpen={noop} />))).toBe(2);
+    // Each says so in words; the failed check opens nothing, so its row is plain text, not a link.
+    const waitingHtml = render(<ActivityView data={waiting} onOpen={noop} />);
+    expect(waitingHtml.match(/>Needs you</g)?.length).toBe(2);
+    expect(waitingHtml).toContain('<div class="feed-item attention static">');
+    expect(amber(render(<CompanyView data={waiting} {...companyProps} />))).toBe(2);
+    // Approved, and the connection removed: history, no longer amber.
+    const resolved = { ...waiting, reviews: [{ ...review, status: "approved" as const }], connections: [] };
+    const html = render(<ActivityView data={resolved} onOpen={noop} />);
+    expect(amber(html)).toBe(0);
+    expect(html).toContain("#146 Requirements: Slack digest format and schedule is waiting for your review");
+    expect(html).toContain("checked hubspot: no answer");
+    expect(amber(render(<CompanyView data={resolved} {...companyProps} />))).toBe(0);
+    // A later round, a teammate taking it, or a check that passed since: the old one stops asking too.
+    expect(stillNeedsYou(opened, { ...waiting, reviews: [{ ...review, round: 2 }] })).toBe(false);
+    expect(stillNeedsYou(opened, { ...waiting, reviews: [reviewListFixture[0]!] })).toBe(false);
+    expect(stillNeedsYou(checked, { ...waiting, connections: [hubspot] })).toBe(false);
+    // Each kind asks while what it names still waits.
+    const approval = approvalFixtures[0]!;
+    const proposed = ev("approval.proposed", { kind: "approval", id: approval.id }, {});
+    expect(stillNeedsYou(proposed, approvalsFixture)).toBe(true);
+    expect(
+      stillNeedsYou(proposed, { ...approvalsFixture, approvals: [{ ...approval, status: "approved" }] }),
+    ).toBe(false);
+    const goal = peterFixture.goals.find((g) => g.status === "needs_you")!;
+    const questions = ev("goal.questions", { kind: "goal", id: goal.id }, {});
+    expect(stillNeedsYou(questions, peterFixture)).toBe(true);
+    expect(stillNeedsYou(questions, { ...peterFixture, goals: [{ ...goal, status: "active" }] })).toBe(false);
+    const draft = peterFixture.drafts[0]!;
+    const drafted = ev("draft.proposed", { kind: "draft", id: draft.id }, {});
+    expect(stillNeedsYou(drafted, peterFixture)).toBe(true);
+    expect(stillNeedsYou(drafted, { ...peterFixture, drafts: [{ ...draft, status: "accepted" }] })).toBe(
+      false,
+    );
+    const task = fixture.tasks.find((t) => t.status === "blocked")!;
+    const blocker = blockerFor("waiting_on_person", {
+      what: "Needs a person.",
+      why: "Only a person can answer.",
+    });
+    const blocked = ev("task.blocked", { kind: "task", id: task.id }, { blocker });
+    const onPerson = { ...fixture, tasks: [{ ...task, blocker }] };
+    expect(stillNeedsYou(blocked, onPerson)).toBe(true);
+    expect(stillNeedsYou(blocked, { ...fixture, tasks: [{ ...task, status: "doing", blocker: null }] })).toBe(
+      false,
+    );
+    const runFailed = ev("run.failed", { kind: "run", id: "r1" }, { taskId: task.id });
+    expect(stillNeedsYou(runFailed, fixture)).toBe(true);
+    expect(stillNeedsYou(runFailed, { ...fixture, tasks: [{ ...task, status: "done" }] })).toBe(false);
+    // A pull request asks while the approval it came from stands; a veto reopens the review.
+    const approved = { ...review, status: "approved" as const, decidedAt: "2026-09-12T03:59:00.000Z" };
+    const pr = ev("pr.opened", { kind: "pull_request", id: "pr1" }, { reviewId: review.id, prNumber: 7 });
+    expect(stillNeedsYou(pr, { ...fixture, reviews: [approved] })).toBe(true);
+    expect(stillNeedsYou(pr, { ...fixture, reviews: [{ ...approved, status: "open" }] })).toBe(false);
+    // Kinds with nothing to resolve keep their own word.
+    expect(stillNeedsYou(ev("budget.alert", { kind: "company", id: fixture.company.id }, {}), fixture)).toBe(
+      true,
+    );
   });
 
   it("Shell renders the company switcher and navigation with Blocked-aware board", () => {
@@ -1158,6 +1290,39 @@ describe("views render with sample data", () => {
     ])
       expect(html).toContain(item);
     expect(html).toContain("badge warn");
+    // The current page is marked for screen readers, and every label stays in the page for the icon rail.
+    expect(html).toContain('aria-current="page"');
+    expect((html.match(/class="nav-label"/g) ?? []).length).toBe(13);
+  });
+
+  it("puts the Needs you chip on every topbar while approvals wait, never on Approvals itself", () => {
+    const shell = (view: "company" | "approvals", approvals: number) =>
+      render(
+        <Shell
+          companies={[fixture.company]}
+          company={fixture.company}
+          view={view}
+          counts={{ reviews: 0, approvals }}
+          userName="Daniel"
+          userRole="owner"
+          onNavigate={noop}
+          onSelectCompany={noop}
+          onCreateCompany={noop}
+          onToggleTheme={noop}
+          onSignOut={noop}
+        >
+          <Topbar title="Company" right={<button className="btn primary">New goal</button>} />
+        </Shell>,
+      );
+    const waiting = shell("company", 2);
+    expect(waiting).toContain(
+      '<button class="chip warn"><span class="dot warn"></span>Needs you · 2</button>',
+    );
+    // The chip comes first, before the page's own actions.
+    expect(waiting.indexOf("Needs you · 2")).toBeLessThan(waiting.indexOf("New goal"));
+    expect(shell("company", 0)).not.toContain("Needs you");
+    expect(shell("approvals", 2)).not.toContain("Needs you");
+    expect(render(<Topbar title="Company" />)).not.toContain("Needs you");
   });
 
   it("the signed-in person's avatar carries their own initials", () => {
@@ -1190,13 +1355,19 @@ describe("views render with sample data", () => {
     expect(queue).toContain("Verifier");
     expect(queue).toContain("1 open");
     expect(queue).toContain("In review");
+    // Grouped by status, each card's whole title on hover; an empty queue says what opens a review.
+    expect(queue).toContain('<section class="rgroup">');
+    expect(queue).toContain('title="Requirements: Slack digest format and schedule"');
+    const none = render(<ReviewsView {...base} data={{ ...data, reviews: [] }} selectedId={null} />);
+    expect(none).toContain('class="empty section"');
+    expect(none).toContain("Nothing to review.");
 
     const detail = render(<ReviewsView {...base} selectedId={reviewFixture.id} initial={reviewFixture} />);
     // The task's title gives way to the rest of the bar, whole on hover; the people can drop to faces.
     expect(detail).toContain('class="topbar long"');
-    expect(detail).toContain(`<span class="title" title="${reviewFixture.taskTitle}">`);
+    expect(detail).toContain(`<h1 class="title" title="${reviewFixture.taskTitle}">`);
     expect(detail).toContain('class="name">Brody</span>');
-    expect(render(<Topbar title="Reviews" />)).toContain('<span class="title">Reviews</span>');
+    expect(render(<Topbar title="Reviews" />)).toContain('<h1 class="title" title="Reviews">Reviews</h1>');
     expect(detail).toContain("2 files");
     expect(detail).toContain("workflows/vms-digest.json");
     expect(detail).toContain("docs/digest-requirements.md");
@@ -1223,6 +1394,9 @@ describe("views render with sample data", () => {
     expect((split.match(/class="side add"/g) ?? []).length).toBe(3);
     expect((split.match(/class="side del"/g) ?? []).length).toBe(1);
     expect(split).toContain("&quot;executionOrder&quot;: &quot;v1&quot;");
+    // The comment on an added line sits under the new (right) half in Split; Unified has no sides.
+    expect(split).toContain('class="cthread split-new');
+    expect(detail).not.toContain("split-new");
     expect(detail).toContain("No credential values in the diff");
     expect(detail).toContain("1 open comment");
     expect(detail).toContain("Acceptance criteria");
@@ -1669,8 +1843,12 @@ describe("sign-in page", () => {
     expect(both).toContain("Sign in with Google");
     expect(both).toContain("Or the local dev login");
     expect(both).toContain("not allowed to sign in here");
+    // What the page is for is its heading; a failed sign-in reads as an error and is read out.
+    expect(both).toMatch(/<h1[^>]*>Sign in to your company<\/h1>/);
+    expect(both).toContain('class="form-error" role="alert"');
     const nothing = renderToString(<LoginView providers={{ devLogin: false, oidc: null }} onLogin={noop} />);
     expect(nothing).toContain("No way to sign in is configured");
+    expect(nothing).toContain('<span class="mono text-[12px]">ROSTERDOCK_OIDC_ISSUER</span>');
     expect(loginErrorText("denied")).toMatch(/cancelled/);
     expect(loginErrorText("what")).toMatch(/failed/);
     expect(loginErrorText(null)).toBeNull();
@@ -2092,7 +2270,12 @@ describe("pure helpers", () => {
     expect(html).toContain("If billed the other way");
     expect(html).toContain("£230.26");
     expect(html).toContain("56% used");
+    expect(html).toContain("On track");
     expect(html).toContain("80% alert");
+    expect(html).toContain("3 prices set. ");
+    expect(html).toContain("Model prices in Settings");
+    expect(html).not.toContain("Add list prices in Settings");
+    expect(html).not.toContain("Will exceed budget at this pace");
     for (const s of [
       "By department",
       "By model",
@@ -2106,7 +2289,7 @@ describe("pure helpers", () => {
     expect(html).toContain("Last 14 days");
     // Peter's planning calls count beside the runs, never as runs.
     expect(html).toContain("9 runs · 3 planning calls · 3 teammates");
-    expect(html).toContain('2<div class="hint">3 planning calls</div>');
+    expect(html).toContain('2<div class="hint font-sans">3 planning calls</div>');
     expect(html).toContain("2 runs · 3 planning calls");
     expect(workCount({ runs: 1, calls: 0 })).toBe("1 run");
     expect(workCount({ runs: 0, calls: 1 })).toBe("0 runs · 1 planning call");
@@ -2144,6 +2327,34 @@ describe("pure helpers", () => {
     expect((withStub.match(/Stub \(no model\)/g) ?? []).length).toBe(2);
     expect(withStub).not.toContain("claude-sonnet-5");
     expect(modelLabel("claude-sonnet-5-5")).toBe("claude-sonnet-5-5");
+    const costsWith = (initial: typeof costFixture) =>
+      render(
+        <CostsView
+          data={fixture}
+          initial={initial}
+          loadCosts={async () => initial}
+          loadMonthly={async () => monthlyFixture}
+          usageCsvUrl={(w) => `/api/companies/c1/costs/export.csv?window=${w}`}
+          chargebackCsvUrl={(m) => `/api/companies/c1/costs/monthly.csv?month=${m}`}
+          onOpenTeammate={noop}
+          onOpenProject={noop}
+          onOpenSettings={noop}
+        />,
+      );
+    // No prices: the step that fixes it comes first, and the figures count tokens rather than a dash.
+    const unpriced = costsWith({
+      ...costFixture,
+      prices: 0,
+      totals: { ...costFixture.totals, costMinorUnits: null },
+      forecast: { ...costFixture.forecast, costMinorUnits: null },
+    });
+    expect(unpriced.indexOf("Add list prices in Settings")).toBeLessThan(unpriced.indexOf("Spend so far"));
+    expect(unpriced).not.toContain("Model prices in Settings");
+    expect(unpriced).toContain(`${fmtTokens(costFixture.forecast.tokens)}<span`);
+    // A money forecast past the budget says so in words, not only in red.
+    expect(costsWith({ ...costFixture, forecast: { ...costFixture.forecast, tokens: 4_000_000 } })).toContain(
+      "Will exceed budget at this pace",
+    );
     const monthly = render(
       <MonthlyView
         month="2026-08"
@@ -2152,8 +2363,11 @@ describe("pure helpers", () => {
         usageCsvUrl="/api/companies/c1/costs/export.csv?month=2026-08"
         chargebackCsvUrl="/api/companies/c1/costs/monthly.csv?month=2026-08"
         onOpenProject={noop}
+        pricesSet={3}
+        onOpenSettings={noop}
       />,
     );
+    expect(monthly).not.toContain("Add list prices in Settings");
     expect(monthly).toContain("API spend in 2026-08");
     expect(monthly).toContain("Chargeback by project");
     expect(monthly).toContain("ACME-2026-Q3");
@@ -2396,6 +2610,11 @@ describe("pure helpers", () => {
       />,
     );
     expect(company).toContain("Working now");
+    // Live is green only while a run is running; otherwise the word stays, muted.
+    expect(company).toContain('text-accent"><span class="dot ok"></span>Live');
+    expect(render(<CompanyView data={fixture} {...companyProps} />)).toContain(
+      'text-muted"><span class="dot idle"></span>Live',
+    );
   });
 
   it("Office: rooms per department, a desk per teammate, handoffs from tasks, blockers and mentions", () => {

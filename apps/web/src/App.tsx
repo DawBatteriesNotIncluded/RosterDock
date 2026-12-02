@@ -1,10 +1,12 @@
 // Binds the store to the views. Views are pure; everything that talks to the
 // board lives here.
+import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { Client } from "./api/client.ts";
 import type { AuthProviders, Features, TeammateTemplate } from "./api/types.ts";
 import { Shell } from "./components/Shell.tsx";
-import { Empty } from "./components/ui.tsx";
+import { CtaCard, Empty } from "./components/ui.tsx";
+import { opensSomething, type Sentence } from "./lib/format.ts";
 import {
   CreateCompanyModal,
   CreateDepartmentModal,
@@ -187,7 +189,13 @@ export function App() {
     document.title = data ? `${data.company.name} · RosterDock` : "RosterDock";
   }, [data]);
 
-  if (!app.authChecked) return <Empty>Loading…</Empty>;
+  // Centred where the sign-in card will be, so the page does not jump when it arrives.
+  if (!app.authChecked)
+    return (
+      <div className="login">
+        <span className="hint">Loading…</span>
+      </div>
+    );
   if (!me) {
     return (
       <LoginView
@@ -220,26 +228,34 @@ export function App() {
     );
     if (r) openReview(r.id);
   };
-  const openFromSentence = (go: { taskId?: string; reviewId?: string; view?: string } | undefined) => {
-    if (go?.view === "approvals") setUi({ view: "approvals" });
-    else if (go?.reviewId) openReview(go.reviewId);
-    else if (go?.taskId) open(go.taskId);
+  // Activity offers a row as a link only when this opens something (opensSomething): the same rule both places.
+  const openFromSentence = (go: Sentence["go"]) => {
+    if (!opensSomething(go)) return;
+    if (go.view === "approvals") setUi({ view: "approvals" });
+    else if (go.reviewId) openReview(go.reviewId);
+    else if (go.taskId) open(go.taskId);
   };
 
   const body = !data ? (
     app.companies.length === 0 ? (
       <Empty>
-        <div className="flex flex-col items-center gap-3">
-          <span>No company yet.</span>
+        <div className="flex w-full flex-col items-center gap-3">
+          <span className="item-title">No company yet.</span>
           {me.mayCreateCompany === false ? (
             <span className="hint">
               Ask an owner to invite {me.user?.email ?? "you"} to their company. Who may create one on this
               board is the operator&apos;s call.
             </span>
           ) : (
-            <button className="btn primary" onClick={() => setModal({ kind: "company" })}>
-              Create your first company
-            </button>
+            <div className="w-full max-w-[420px]">
+              <CtaCard
+                layout="row"
+                icon={<Plus size={20} />}
+                title="Create your first company"
+                description="A company holds your departments, teammates, goals and budgets."
+                onClick={() => setModal({ kind: "company" })}
+              />
+            </div>
           )}
         </div>
       </Empty>

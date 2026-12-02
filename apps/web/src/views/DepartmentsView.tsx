@@ -1,6 +1,7 @@
-import { Plus } from "lucide-react";
+import { ArrowRight, Eye, Hand, PenLine, Plus, Server, Users } from "lucide-react";
+import type { ReactNode } from "react";
 import type { CompanyData, Department, Teammate } from "../api/types.ts";
-import { Avatar, Button, Empty, Pill, Topbar } from "../components/ui.tsx";
+import { Avatar, Button, CtaCard, Empty, Pill, SectionHeader, Topbar } from "../components/ui.tsx";
 import { cn } from "../lib/cn.ts";
 import { isOpenTask, POLICY_LABEL } from "../lib/format.ts";
 import { DomainsField, domainsText } from "./WebDomains.tsx";
@@ -29,9 +30,18 @@ export interface DepartmentsViewProps {
   onSaveWebDomains?(departmentId: string, domains: string[]): Promise<void>;
 }
 
+/** A department's write policy as a 12px icon in its pill: reads only, drafts on their own, or every write asks. */
+const POLICY_ICON: Record<Department["writePolicy"], ReactNode> = {
+  readonly: <Eye size={12} />,
+  drafts: <PenLine size={12} />,
+  ask: <Hand size={12} />,
+};
+
 export function DepartmentsView(p: DepartmentsViewProps) {
   const { data } = p;
   const web = data.connections.find((c) => c.kind === "web");
+  // A new company starts from two cards; Ask Peter is then the screen's one primary, so the bar's add is ghost.
+  const starting = data.departments.length === 0;
   return (
     <>
       <Topbar
@@ -42,7 +52,7 @@ export function DepartmentsView(p: DepartmentsViewProps) {
             <Button variant="ghost" onClick={p.onDesign}>
               Ask Peter to design a team
             </Button>
-            <Button variant="primary" onClick={p.onNewDepartment}>
+            <Button variant={starting ? "ghost" : "primary"} onClick={p.onNewDepartment}>
               <Plus size={16} />
               <span>Create department</span>
             </Button>
@@ -50,86 +60,115 @@ export function DepartmentsView(p: DepartmentsViewProps) {
         }
       />
       <div className="content">
-        <div className="company scroll" style={{ gap: 24 }}>
-          <div className="depts">
-            {data.departments.map((d) => {
-              const dt = data.tasks.filter((t) => t.departmentId === d.id);
-              return (
-                <div key={d.id} className="card dept" style={{ gap: 10 }}>
-                  <div className="row">
-                    <span className="text-[16px] font-semibold">{d.name}</span>
-                    <Pill
-                      tone={
-                        d.writePolicy === "readonly" ? "muted" : d.writePolicy === "drafts" ? "ok" : "warn"
-                      }
-                    >
-                      {POLICY_LABEL[d.writePolicy]}
-                    </Pill>
-                    {d.sandbox?.pool ? <Pill tone="info">{`Runs on ${d.sandbox.pool}`}</Pill> : null}
-                  </div>
-                  <div className="chips">
-                    {d.members.map((m) => (
-                      <span key={m.teammateId} className="chipmate">
-                        <Avatar name={m.name} handle={m.handle} size="s" />
-                        <span>
-                          {m.name}
-                          {m.isLead ? " · lead" : ""}
-                        </span>
-                      </span>
-                    ))}
-                    {d.members.length === 0 ? (
-                      <span className="text-[12px] text-muted">No teammates yet. Use the matrix below.</span>
-                    ) : null}
-                  </div>
-                  {web ? (
-                    <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                      <span className="text-muted">Web sites</span>
-                      {p.onSaveWebDomains ? (
-                        <DomainsField
-                          label={`${d.name} web sites`}
-                          value={d.sandbox?.webDomains}
-                          placeholder="as the company's"
-                          onSave={(domains) => p.onSaveWebDomains!(d.id, domains)}
-                        />
-                      ) : (
-                        <span>{domainsText(d.sandbox?.webDomains) || "as the company's"}</span>
-                      )}
-                    </div>
-                  ) : null}
-                  <div className="dept-foot">
-                    <span className="text-muted">
-                      {dt.filter((t) => isOpenTask(t.status)).length} open ·{" "}
-                      {dt.filter((t) => t.status === "doing").length} running
-                    </span>
-                    <span className="flex gap-3">
-                      <a onClick={() => p.onOpenBoard(d.id)}>Board</a>
-                      <a style={{ color: "var(--bad)" }} onClick={() => void p.onDissolve(d.id)}>
-                        Dissolve
-                      </a>
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-            <button
-              className="add-dept"
-              style={{ minHeight: 120, alignSelf: "stretch", justifyContent: "center" }}
-              onClick={p.onNewDepartment}
-            >
-              <Plus size={16} />
-              <span>Create a department</span>
-            </button>
-          </div>
-          <div className="flex flex-col gap-2.5">
-            <div className="row">
-              <span className="eyebrow">Who sits where</span>
-              <Button size="sm" onClick={p.onHire}>
-                <Plus size={14} />
-                <span>Hire a teammate</span>
-              </Button>
+        <div className="company scroll" style={{ gap: 32 }}>
+          {starting ? (
+            <div className="cta-grid">
+              <CtaCard
+                layout="tile"
+                icon={<Users size={20} />}
+                title="Ask Peter to design a team"
+                description="Describe what the company needs; Peter drafts departments, teammates and toolboxes for you to accept."
+                onClick={p.onDesign}
+              />
+              <CtaCard
+                layout="tile"
+                tone="quiet"
+                icon={<Plus size={20} />}
+                title="Create a department"
+                description="Start from a template, pick a lead and members, and set what it may write."
+                onClick={p.onNewDepartment}
+              />
             </div>
+          ) : (
+            <div className="depts">
+              {data.departments.map((d) => {
+                const dt = data.tasks.filter((t) => t.departmentId === d.id);
+                return (
+                  <div key={d.id} className="card dept card-pad">
+                    <h3 className="item-title">{d.name}</h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Pill tone="muted">
+                        {POLICY_ICON[d.writePolicy]}
+                        {POLICY_LABEL[d.writePolicy]}
+                      </Pill>
+                      {d.sandbox?.pool ? (
+                        <Pill tone="muted">
+                          <Server size={12} />
+                          {`Runs on ${d.sandbox.pool}`}
+                        </Pill>
+                      ) : null}
+                    </div>
+                    <div className="chips">
+                      {d.members.map((m) => (
+                        <span key={m.teammateId} className="chipmate">
+                          <Avatar name={m.name} handle={m.handle} size="s" />
+                          <span>
+                            {m.name}
+                            {m.isLead ? " · lead" : ""}
+                          </span>
+                        </span>
+                      ))}
+                      {d.members.length === 0 ? (
+                        <span className="text-[12px] text-muted">
+                          No teammates yet. Use the matrix below.
+                        </span>
+                      ) : null}
+                    </div>
+                    {web ? (
+                      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                        <span className="text-muted">Web sites</span>
+                        {p.onSaveWebDomains ? (
+                          <DomainsField
+                            label={`${d.name} web sites`}
+                            value={d.sandbox?.webDomains}
+                            placeholder="as the company's"
+                            onSave={(domains) => p.onSaveWebDomains!(d.id, domains)}
+                          />
+                        ) : (
+                          <span>{domainsText(d.sandbox?.webDomains) || "as the company's"}</span>
+                        )}
+                      </div>
+                    ) : null}
+                    <div className="dept-foot">
+                      <span className="text-muted">
+                        {dt.filter((t) => isOpenTask(t.status)).length} open ·{" "}
+                        {dt.filter((t) => t.status === "doing").length} running
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <Button size="sm" onClick={() => p.onOpenBoard(d.id)}>
+                          <span>Board</span>
+                          <ArrowRight size={14} />
+                        </Button>
+                        <span className="vr" />
+                        <Button size="sm" variant="danger" onClick={() => void p.onDissolve(d.id)}>
+                          Dissolve
+                        </Button>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+              <CtaCard
+                layout="tile"
+                tone="quiet"
+                icon={<Plus size={20} />}
+                title="Create a department"
+                onClick={p.onNewDepartment}
+              />
+            </div>
+          )}
+          <section className="page-section">
+            <SectionHeader
+              title="Who sits where"
+              actions={
+                <Button onClick={p.onHire}>
+                  <Plus size={14} />
+                  <span>Hire a teammate</span>
+                </Button>
+              }
+            />
             {data.teammates.length === 0 || data.departments.length === 0 ? (
-              <Empty>
+              <Empty variant="section">
                 Hire a teammate and create a department, then click a cell to seat them: member, then lead,
                 then out.
               </Empty>
@@ -151,7 +190,7 @@ export function DepartmentsView(p: DepartmentsViewProps) {
                       <tr key={t.id}>
                         <td>
                           <span className="flex items-center gap-2">
-                            <Avatar name={t.name} handle={t.handle} size="s" />
+                            <Avatar name={t.name} handle={t.handle} size="l" />
                             <span className="font-semibold">{t.name}</span>
                             <span className="role">{t.role}</span>
                           </span>
@@ -163,6 +202,7 @@ export function DepartmentsView(p: DepartmentsViewProps) {
                               <button
                                 className={cn("cellbtn", s)}
                                 onClick={() => void p.onCycleCell(d.id, t.id, s)}
+                                aria-label={`${t.name} in ${d.name}: ${s === "none" ? "not seated" : s}`}
                                 title="Click to cycle: member, lead, out"
                               >
                                 {s === "lead" ? "Lead" : s === "member" ? "Member" : "—"}
@@ -176,11 +216,11 @@ export function DepartmentsView(p: DepartmentsViewProps) {
                 </table>
               </div>
             )}
-            <span className="hint">
+            <span className="footnote">
               Policy only narrows: a department policy tightens its members' toolboxes, never widens them.
               {web ? ` Its web sites narrow what ${web.name} reads for its tasks, the same way.` : ""}
             </span>
-          </div>
+          </section>
         </div>
       </div>
     </>

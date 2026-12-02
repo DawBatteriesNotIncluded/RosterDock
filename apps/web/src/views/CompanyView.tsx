@@ -1,9 +1,10 @@
 import type { UpdateGoalCapsInput } from "@rosterdock/shared";
 import { Plus } from "lucide-react";
 import type { CompanyData, Department, Draft, Run, Task } from "../api/types.ts";
-import { Avatar, Button, Dot, Empty, Pill, Topbar } from "../components/ui.tsx";
+import { Avatar, Button, CtaCard, Dot, Empty, Pill, SectionHeader, Topbar } from "../components/ui.tsx";
 import { cn } from "../lib/cn.ts";
-import { blockerNeedsYou, describeEvent, isOpenTask, relativeTime, teammateStatus } from "../lib/format.ts";
+import { blockerNeedsYou, describeEvent, isOpenTask, stillNeedsYou, teammateStatus } from "../lib/format.ts";
+import { FeedRow } from "./FeedRow.tsx";
 import { DraftsSection, GoalsSection, type GoalResultAccess } from "./GoalsPanel.tsx";
 import { WorkingNow } from "./WorkingNow.tsx";
 
@@ -55,10 +56,10 @@ function DeptCard({
   const members = d.members.filter((m) => !m.isLead);
   const leadTask = lead ? dt.find((t) => t.assignee?.id === lead.id && isOpenTask(t.status)) : undefined;
   return (
-    <div className="card dept">
+    <div className="card dept card-pad">
       <div className="row">
         <div className="flex flex-col gap-0.5">
-          <span className="text-[16px] font-semibold">{d.name}</span>
+          <h3 className="item-title">{d.name}</h3>
           <span className="text-[12px] text-muted">
             {d.members.length} teammate{d.members.length === 1 ? "" : "s"} · {working} working
             {needs ? " · waiting on you" : ""}
@@ -77,7 +78,7 @@ function DeptCard({
           <Avatar name={lead.name} handle={lead.handle} size="l" />
           <div className="flex min-w-0 flex-col text-left">
             <span className="text-[13px] font-semibold">{lead.name} · Lead</span>
-            <span className="truncate text-[12px] text-muted">
+            <span className="truncate text-[12px] text-muted" title={leadTask?.title}>
               {leadTask ? leadTask.title : "Coordinating"}
             </span>
           </div>
@@ -122,7 +123,9 @@ function DeptCard({
       </div>
       <div className="dept-foot">
         <span className="text-muted">{open} open tasks</span>
-        <a onClick={onOpenBoard}>Open board</a>
+        <Button size="sm" onClick={onOpenBoard}>
+          Open board
+        </Button>
       </div>
     </div>
   );
@@ -132,6 +135,7 @@ export function CompanyView(p: CompanyViewProps) {
   const { data } = p;
   const working = data.tasks.filter((t) => t.status === "doing").length;
   const feed = data.events.slice(0, 8);
+  const running = !!p.liveRuns?.some((r) => r.status === "running");
   return (
     <>
       <Topbar
@@ -150,7 +154,7 @@ export function CompanyView(p: CompanyViewProps) {
         }
       />
       <div className="content">
-        <div className="company scroll">
+        <div className="company co-page scroll">
           <GoalsSection
             data={data}
             onNewGoal={p.onNewGoal}
@@ -161,63 +165,86 @@ export function CompanyView(p: CompanyViewProps) {
             canDecide={p.canDecide}
             {...(p.goalResults ? { results: p.goalResults } : {})}
           />
-          <div className="row mt-1.5">
-            <span className="eyebrow">Projects</span>
-            <Button size="sm" onClick={p.onNewProject}>
-              <Plus size={14} />
-              <span>New project</span>
-            </Button>
-          </div>
-          <div className="flex flex-wrap gap-2.5">
-            {data.projects.map((pr) => (
-              <button key={pr.id} className="card project-card" onClick={() => p.onOpenProject(pr.id)}>
-                <span className="font-semibold">{pr.name}</span>
-                <span className="text-[12px] text-muted">
-                  {pr.client} · {pr.counts.open} open
-                  {pr.counts.running ? (
-                    <span className="text-accent"> · {pr.counts.running} running</span>
-                  ) : null}
-                  {pr.counts.blocked ? (
-                    <span className="text-bad"> · {pr.counts.blocked} blocked</span>
-                  ) : null}
-                </span>
-              </button>
-            ))}
-            {data.projects.length === 0 ? (
-              <Empty>No projects yet. Hand Peter a goal and he opens one, or open one yourself.</Empty>
-            ) : null}
-          </div>
-          <div className="row mt-1.5">
-            <span className="eyebrow">Departments</span>
-            {data.company.budgetTokensWeek ? (
-              <div className="flex items-center gap-3 text-[13px] text-muted">
-                <span>This week</span>
-                <div className="meter">
-                  <div style={{ width: "0%" }} />
-                </div>
-                <span className="mono text-[12px] text-ink">
-                  0 / {data.company.budgetTokensWeek.toLocaleString()} tokens
-                </span>
-              </div>
-            ) : null}
-          </div>
-          <div className="depts">
-            {data.departments.map((d) => (
-              <DeptCard
-                key={d.id}
-                d={d}
-                tasks={data.tasks}
-                data={data}
-                onOpenBoard={() => p.onOpenDepartmentBoard(d.id)}
-                onOpenTask={p.onOpenTask}
-                onOpenTeammate={p.onOpenTeammate}
+          <section className="page-section">
+            <SectionHeader
+              title="Projects"
+              actions={
+                <Button onClick={p.onNewProject}>
+                  <Plus size={14} />
+                  <span>New project</span>
+                </Button>
+              }
+            />
+            <div className="flex flex-wrap gap-3">
+              {data.projects.map((pr) => (
+                <button
+                  key={pr.id}
+                  className="card project-card card-pad-sm"
+                  onClick={() => p.onOpenProject(pr.id)}
+                >
+                  <span className="font-semibold">{pr.name}</span>
+                  <span className="text-[12px] text-muted">
+                    {pr.client} · {pr.counts.open} open
+                    {pr.counts.running ? (
+                      <span className="text-accent"> · {pr.counts.running} running</span>
+                    ) : null}
+                    {pr.counts.blocked ? (
+                      <span className="text-bad"> · {pr.counts.blocked} blocked</span>
+                    ) : null}
+                  </span>
+                </button>
+              ))}
+              {data.projects.length === 0 ? (
+                <Empty variant="section" title="No projects yet.">
+                  Hand Peter a goal and he opens one, or open one yourself.
+                </Empty>
+              ) : null}
+            </div>
+          </section>
+          <section className="page-section">
+            <SectionHeader
+              title="Departments"
+              meta={
+                data.company.budgetTokensWeek ? (
+                  <span className="flex items-center gap-3">
+                    <span>This week</span>
+                    <span className="meter">
+                      <span style={{ width: "0%" }} />
+                    </span>
+                    <span className="mono text-ink">
+                      0 / {data.company.budgetTokensWeek.toLocaleString()} tokens
+                    </span>
+                  </span>
+                ) : null
+              }
+            />
+            <div className="depts">
+              {data.departments.map((d) => (
+                <DeptCard
+                  key={d.id}
+                  d={d}
+                  tasks={data.tasks}
+                  data={data}
+                  onOpenBoard={() => p.onOpenDepartmentBoard(d.id)}
+                  onOpenTask={p.onOpenTask}
+                  onOpenTeammate={p.onOpenTeammate}
+                />
+              ))}
+              {/* Adding sits where departments appear: a tile beside them, or a row that says what one is for. */}
+              <CtaCard
+                tone="quiet"
+                layout={data.departments.length ? "tile" : "row"}
+                icon={<Plus size={20} />}
+                title="Add a department from a template"
+                description={
+                  data.departments.length
+                    ? undefined
+                    : "A department puts teammates under a lead and sets what they may do in live systems."
+                }
+                onClick={p.onNewDepartment}
               />
-            ))}
-          </div>
-          <button className="add-dept" onClick={p.onNewDepartment}>
-            <Plus size={16} />
-            <span>Add a department from a template</span>
-          </button>
+            </div>
+          </section>
           <DraftsSection
             data={data}
             canDecide={p.canDecide}
@@ -229,45 +256,43 @@ export function CompanyView(p: CompanyViewProps) {
         </div>
         <aside className="rail">
           {p.liveRuns?.length ? <WorkingNow runs={p.liveRuns} data={data} onOpenTask={p.onOpenTask} /> : null}
-          <div className="row">
-            <span className="eyebrow">Happening now</span>
-            <span className="flex items-center gap-1.5 text-[12px] text-accent">
-              <Dot tone="ok" />
-              Live
-            </span>
-          </div>
-          <div className="feed">
-            {feed.map((ev) => {
-              const s = describeEvent(ev, data, p.meId);
-              const actor = ev.actor;
-              const name =
-                actor?.kind === "teammate"
-                  ? (data.teammates.find((t) => t.id === actor.id)?.name ?? "T")
-                  : (data.members.find((m) => m.userId === actor?.id)?.name ?? "You");
-              return (
-                <button
-                  key={ev.id}
-                  className={cn("feed-item", s.attention && "attention")}
-                  onClick={() => {
-                    if (s.go?.reviewId) p.onOpenReview(s.go.reviewId);
-                    else if (s.go?.taskId) p.onOpenTask(s.go.taskId);
-                    else p.onGoActivity();
-                  }}
-                >
-                  <Avatar
-                    name={name}
-                    handle={actor?.kind === "teammate" ? name : undefined}
-                    you={actor?.kind === "user" && actor.id === p.meId}
+          <section className="page-section">
+            {/* Green only while a teammate's run is running; otherwise the word stays, muted. */}
+            <SectionHeader
+              title="Happening now"
+              meta={
+                <span className={cn("flex items-center gap-1.5", running ? "text-accent" : "text-muted")}>
+                  <Dot tone={running ? "ok" : "idle"} />
+                  Live
+                </span>
+              }
+            />
+            <div className="feed">
+              {feed.map((ev) => {
+                const s = describeEvent(ev, data, p.meId);
+                return (
+                  <FeedRow
+                    key={ev.id}
+                    ev={ev}
+                    data={data}
+                    meId={p.meId}
+                    text={s.text}
+                    attention={!!s.attention && stillNeedsYou(ev, data)}
+                    onOpen={() => {
+                      if (s.go?.reviewId) p.onOpenReview(s.go.reviewId);
+                      else if (s.go?.taskId) p.onOpenTask(s.go.taskId);
+                      else p.onGoActivity();
+                    }}
                   />
-                  <div>
-                    <div className="txt">{s.text}</div>
-                    <div className="meta">{relativeTime(ev.createdAt)}</div>
-                  </div>
-                </button>
-              );
-            })}
-            {feed.length === 0 ? <Empty>Quiet so far. Hand Peter a goal.</Empty> : null}
-          </div>
+                );
+              })}
+              {feed.length === 0 ? (
+                <Empty variant="section" title="Quiet so far.">
+                  Hand Peter a goal.
+                </Empty>
+              ) : null}
+            </div>
+          </section>
         </aside>
       </div>
     </>

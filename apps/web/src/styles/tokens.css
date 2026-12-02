@@ -2,7 +2,10 @@
    working", amber only "needs you", red blocked, blue review or mention. */
 @import "tailwindcss";
 
+/* color-scheme rides with the tokens, so scrollbars, checkboxes, spinners, select popups and the date
+   picker follow the theme chosen in the app (data-theme), not only the OS. The meta tag covers first paint. */
 :root {
+  color-scheme: light;
   --ground: #f6f5f2;
   --panel: #f1efea;
   --surface: #ffffff;
@@ -53,6 +56,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --ground: #141513;
     --panel: #191a17;
     --surface: #1e1f1c;
@@ -101,6 +105,7 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --ground: #141513;
   --panel: #191a17;
   --surface: #1e1f1c;
@@ -181,44 +186,60 @@
   --shadow-card: var(--shadow);
 }
 
-* {
-  box-sizing: border-box;
-}
-html,
-body {
-  height: 100%;
-}
-body {
-  margin: 0;
-  font-family: var(--sans);
-  font-size: 14px;
-  color: var(--ink);
-  background: var(--ground);
-  -webkit-font-smoothing: antialiased;
-}
-a {
-  color: var(--accent);
-  text-decoration: none;
-  cursor: pointer;
-}
-a:hover {
-  text-decoration: underline;
-}
-button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-}
-button:focus-visible,
-[tabindex]:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible {
-  outline: 2px solid var(--info);
-  outline-offset: 2px;
+/* The element reset sits in Tailwind's base layer, after preflight: a utility on an element (text-muted,
+   text-[12px] on a button) wins over it, as unlayered rules would not let it. */
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    font-size: 14px;
+    color: var(--ink);
+    background: var(--ground);
+    -webkit-font-smoothing: antialiased;
+  }
+  /* A link is ink with a faint underline that darkens on hover: green means only an agent working. */
+  a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--faint);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+  a:hover {
+    text-decoration-color: var(--ink);
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  /* Headings take their size from a type role (.title, .section-title, .item-title, .t-panel). */
+  h1,
+  h2,
+  h3,
+  h4 {
+    margin: 0;
+    font: inherit;
+  }
+  button:focus-visible,
+  [tabindex]:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--info);
+    outline-offset: 2px;
+  }
 }
 .mono {
   font-family: var(--mono);

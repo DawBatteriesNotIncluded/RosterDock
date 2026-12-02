@@ -6,7 +6,7 @@
 import { domainsPhrase, normalizeDomain } from "@rosterdock/shared/web";
 import { useEffect, useState, type FormEvent } from "react";
 import type { Connection } from "../api/types.ts";
-import { Button } from "../components/ui.tsx";
+import { Button, FormError } from "../components/ui.tsx";
 
 export { domainsPhrase };
 
@@ -63,26 +63,22 @@ export function DomainsField({
     }
   };
   return (
-    <form className="flex flex-wrap items-center gap-1.5" onSubmit={submit}>
+    <form className="flex flex-wrap items-center gap-2" onSubmit={submit}>
       <input
         aria-label={label}
         value={text}
         disabled={disabled || busy}
         onChange={(e) => setText(e.target.value)}
         placeholder={placeholder}
-        className="mono"
-        style={{ fontSize: 12, padding: "3px 6px", width: 320, maxWidth: "100%" }}
+        className="input mono"
+        style={{ flex: "1 1 260px", maxWidth: 360 }}
       />
       {dirty ? (
-        <Button size="sm" type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy}>
           Save
         </Button>
       ) : null}
-      {parsed.bad !== null ? (
-        <span className="text-[12px]" style={{ color: "var(--bad)" }}>
-          {parsed.bad} is not a domain
-        </span>
-      ) : null}
+      {parsed.bad !== null ? <FormError variant="inline">{parsed.bad} is not a domain</FormError> : null}
     </form>
   );
 }

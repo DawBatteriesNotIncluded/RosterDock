@@ -197,8 +197,22 @@ export interface Sentence {
   };
 }
 
+/** Whether a sentence's row opens something: an approval, a review or a task. Others have nowhere to go. */
+export function opensSomething(go: Sentence["go"]): go is NonNullable<Sentence["go"]> {
+  return !!go && (go.view === "approvals" || !!go.reviewId || !!go.taskId);
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const p = (ev: EventRecord) => ev.payload as Record<string, any>;
+
+/** Who did it, as an event's sentence names them. */
+export function actorName(
+  ev: EventRecord,
+  data: Pick<CompanyData, "teammates" | "members">,
+  meId?: string,
+): string {
+  return actorInfo(data, ev.actor, meId)?.name ?? "RosterDock";
+}
 
 /** One human sentence per event, for Activity and the Happening-now rail. */
 export function describeEvent(
@@ -206,8 +220,7 @@ export function describeEvent(
   data: Pick<CompanyData, "teammates" | "members">,
   meId?: string,
 ): Sentence {
-  const actor = actorInfo(data, ev.actor, meId);
-  const who = actor?.name ?? "RosterDock";
+  const who = actorName(ev, data, meId);
   const n = p(ev).number !== undefined ? `#${p(ev).number}` : "";
   const title = p(ev).title ? ` ${p(ev).title}` : "";
   const taskId = ev.subject?.kind === "task" ? ev.subject.id : undefined;
@@ -674,6 +687,69 @@ export function describeEvent(
       };
     default:
       return { text: `${who}: ${ev.type}` };
+  }
+}
+
+/** Whether an event that once needed a person still does, from what the board holds now: a decided review,
+ * approval or draft, a passing or removed connection, a cleared blocker or an answered goal stops asking. Its
+ * sentence stays as written (it is history); only the amber goes. Other kinds keep their own word. */
+export function stillNeedsYou(
+  ev: EventRecord,
+  data: Pick<CompanyData, "tasks" | "reviews" | "approvals" | "connections" | "goals" | "drafts">,
+): boolean {
+  const id = ev.subject?.id;
+  const round = p(ev).round as number | undefined;
+  const openReview = (reviewId: unknown) => {
+    const r = data.reviews.find((x) => x.id === reviewId);
+    return r && r.status === "open" && (round === undefined || r.round === round) ? r : undefined;
+  };
+  switch (ev.type) {
+    case "review.opened": {
+      // Still a person's to decide: no teammate took it since.
+      const r = openReview(id);
+      return !!r && r.reviewer?.kind !== "teammate";
+    }
+    case "review.reassigned": {
+      const to = p(ev).reviewer as { kind: string; id: string } | null;
+      const r = openReview(id);
+      return !!r && !!to && r.reviewer?.kind === to.kind && r.reviewer.id === to.id;
+    }
+    case "review.needs_person":
+    case "review.vetoed":
+      return !!openReview(id);
+    case "pr.opened":
+    case "pr.failed": {
+      // The approval it came from still stands: a veto reopens the review, and a later approval is a new one.
+      const r = data.reviews.find((x) => x.id === p(ev).reviewId);
+      return (
+        !!r &&
+        r.status === "approved" &&
+        (!r.decidedAt || Date.parse(r.decidedAt) <= Date.parse(ev.createdAt))
+      );
+    }
+    case "approval.proposed":
+      return data.approvals.find((a) => a.id === id)?.status === "pending";
+    case "approval.failed":
+      return data.approvals.find((a) => a.id === id)?.status === "failed";
+    case "connection.checked": {
+      const check = data.connections.find((c) => c.id === id)?.lastCheck;
+      return !!check && !check.ok;
+    }
+    case "task.blocked": {
+      const t = data.tasks.find((x) => x.id === id);
+      return t?.status === "blocked" && blockerNeedsYou(t.blocker);
+    }
+    case "run.failed": {
+      const t = data.tasks.find((x) => x.id === p(ev).taskId);
+      return !!t && isOpenTask(t.status);
+    }
+    case "goal.questions":
+    case "goal.escalated":
+      return data.goals.find((g) => g.id === id)?.status === "needs_you";
+    case "draft.proposed":
+      return data.drafts.find((d) => d.id === id)?.status === "proposed";
+    default:
+      return true;
   }
 }
 

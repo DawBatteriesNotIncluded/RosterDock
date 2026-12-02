@@ -5,7 +5,7 @@
 // callbacks.
 import type { ActorRef, ReviewCommentInput } from "@rosterdock/shared";
 import { AlertTriangle, ArrowLeft, Check, ExternalLink, Minus } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   CompanyData,
   DiffHunk,
@@ -16,7 +16,7 @@ import type {
   ReviewFile,
   Role,
 } from "../api/types.ts";
-import { Avatar, Button, Empty, Pill, Segs, Topbar } from "../components/ui.tsx";
+import { Avatar, Button, Empty, FormError, Pill, Segs, Topbar } from "../components/ui.tsx";
 import { cn } from "../lib/cn.ts";
 import { actorInfo, relativeTime } from "../lib/format.ts";
 
@@ -64,6 +64,9 @@ export function sortReviews(reviews: Review[]): Review[] {
     (a, b) => rank[a.status] - rank[b.status] || b.updatedAt.localeCompare(a.updatedAt),
   );
 }
+
+/** Checks that need you first: failing, then not run, then passing. */
+const checkRank = (ok: boolean | null | undefined) => (ok === false ? 0 : ok == null ? 1 : 2);
 
 type Anchor = { file: string; hunk: number; line?: number; oldLine?: number };
 
@@ -136,20 +139,27 @@ export function ReviewsView(p: ReviewsViewProps) {
   const [composing, setComposing] = useState<Anchor | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  // A review that failed to load says so under its card; clicking the card again tries again.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const listed = p.selectedId ? p.data.reviews.find((r) => r.id === p.selectedId) : undefined;
 
   useEffect(() => {
+    setLoadError(null);
     if (!p.selectedId) {
       setDetail(null);
       return;
     }
     if (p.initial && p.initial.id === p.selectedId) return;
     let alive = true;
-    void p.loadReview(p.selectedId).then((d) => alive && setDetail(d));
+    void p.loadReview(p.selectedId).then(
+      (d) => alive && setDetail(d),
+      (err: unknown) => alive && setLoadError(err instanceof Error ? err.message : String(err)),
+    );
     return () => {
       alive = false;
     };
-  }, [p.selectedId, listed?.updatedAt, p.loadReview, p.initial]);
+  }, [p.selectedId, listed?.updatedAt, p.loadReview, p.initial, attempt]);
 
   useEffect(() => {
     setFileIndex(0);
@@ -179,6 +189,62 @@ export function ReviewsView(p: ReviewsViewProps) {
   const canVeto = p.role === "owner" || p.role === "admin";
 
   if (!p.selectedId || !detail) {
+    const card = (r: Review) => {
+      const author = actorInfo(p.data, r.author, p.meId);
+      const reviewer = r.reviewer ? actorInfo(p.data, r.reviewer, p.meId) : null;
+      const failed = p.selectedId === r.id && !detail && loadError !== null;
+      const loading = p.selectedId === r.id && !detail && !failed;
+      return (
+        <Fragment key={r.id}>
+          <button
+            className={cn("rcard", loading && "loading")}
+            aria-busy={loading}
+            onClick={() => (failed ? setAttempt((n) => n + 1) : p.onSelect(r.id))}
+          >
+            <span className="row">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="mono text-[12px] text-muted">#{r.taskNumber}</span>
+                <span className="truncate font-semibold" title={r.taskTitle ?? undefined}>
+                  {r.taskTitle}
+                </span>
+              </span>
+              <Pill tone={reviewTone(r.status)}>{REVIEW_LABEL[r.status]}</Pill>
+            </span>
+            <span className="flex items-center gap-2 text-[13px] text-ink-2">
+              {author ? (
+                <Avatar name={author.name} handle={author.handle} size="s" you={author.isYou} />
+              ) : null}
+              <span>{author?.name ?? "someone"}</span>
+              <span className="text-faint">→</span>
+              {reviewer ? (
+                <>
+                  <Avatar name={reviewer.name} handle={reviewer.handle} size="s" you={reviewer.isYou} />
+                  <span>{reviewer.name}</span>
+                </>
+              ) : (
+                <span className="text-muted">a person</span>
+              )}
+            </span>
+            <span className="foot">
+              <span>
+                round <span className="mono">{r.round}</span> · <span className="mono">{r.fileCount}</span>{" "}
+                {r.fileCount === 1 ? "file" : "files"} <span className="plus mono">+{r.additions}</span>{" "}
+                <span className="minus mono">−{r.deletions}</span>
+              </span>
+              <span>
+                {r.openComments ? `${r.openComments} open · ` : ""}
+                {loading ? <span>Loading review…</span> : relativeTime(r.updatedAt)}
+              </span>
+            </span>
+          </button>
+          {failed ? <FormError>Could not load the review: {loadError}</FormError> : null}
+        </Fragment>
+      );
+    };
+    // Waiting first, then sent back, then the history; a status with no reviews has no group.
+    const groups = (["open", "changes_requested", "approved"] as const)
+      .map((s) => ({ s, rs: queue.filter((r) => r.status === s) }))
+      .filter((g) => g.rs.length > 0);
     return (
       <>
         <Topbar
@@ -187,51 +253,20 @@ export function ReviewsView(p: ReviewsViewProps) {
         />
         <div className="content">
           <div className="rqueue scroll">
-            {queue.map((r) => {
-              const author = actorInfo(p.data, r.author, p.meId);
-              const reviewer = r.reviewer ? actorInfo(p.data, r.reviewer, p.meId) : null;
-              return (
-                <button key={r.id} className="rcard" onClick={() => p.onSelect(r.id)}>
-                  <span className="row">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="mono text-[12px] text-muted">#{r.taskNumber}</span>
-                      <span className="truncate font-semibold">{r.taskTitle}</span>
-                    </span>
-                    <Pill tone={reviewTone(r.status)}>{REVIEW_LABEL[r.status]}</Pill>
-                  </span>
-                  <span className="flex items-center gap-2 text-[13px] text-ink-2">
-                    {author ? (
-                      <Avatar name={author.name} handle={author.handle} size="s" you={author.isYou} />
-                    ) : null}
-                    <span>{author?.name ?? "someone"}</span>
-                    <span className="text-faint">→</span>
-                    {reviewer ? (
-                      <>
-                        <Avatar name={reviewer.name} handle={reviewer.handle} size="s" you={reviewer.isYou} />
-                        <span>{reviewer.name}</span>
-                      </>
-                    ) : (
-                      <span className="text-muted">a person</span>
-                    )}
-                  </span>
-                  <span className="foot mono">
-                    <span>
-                      round {r.round} · {r.fileCount} {r.fileCount === 1 ? "file" : "files"}{" "}
-                      <span className="plus">+{r.additions}</span>{" "}
-                      <span className="minus">−{r.deletions}</span>
-                    </span>
-                    <span>
-                      {r.openComments ? `${r.openComments} open · ` : ""}
-                      {relativeTime(r.updatedAt)}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
+            {groups.map(({ s, rs }) => (
+              <section key={s} className="rgroup">
+                <div className="row px-0.5">
+                  <span className="eyebrow">{REVIEW_LABEL[s]}</span>
+                  <span className="mono text-[12px] text-muted">{rs.length}</span>
+                </div>
+                {rs.map(card)}
+              </section>
+            ))}
             {queue.length === 0 ? (
-              <Empty>Nothing to review. A review opens when a teammate's run finishes.</Empty>
+              <Empty variant="section" title="Nothing to review.">
+                A review opens when a teammate's run finishes.
+              </Empty>
             ) : null}
-            {p.selectedId && !detail ? <Empty>Loading review…</Empty> : null}
           </div>
         </div>
       </>
@@ -260,12 +295,14 @@ export function ReviewsView(p: ReviewsViewProps) {
     setComposing(null);
   };
 
-  const renderThread = (anchor: Anchor, comments: ReviewComment[]) => {
+  // In Split layout a line's thread sits under its own half: `side` says which.
+  const renderThread = (anchor: Anchor, comments: ReviewComment[], side?: "old" | "new") => {
     if (!comments.length && !(composing && sameAnchorA(composing, anchor))) return null;
     const unresolved = comments.some((c) => !c.resolved);
     return (
       <Thread
         key={`${anchor.file}:${anchor.hunk}:${anchor.line ?? ""}:${anchor.oldLine ?? ""}`}
+        side={side}
         data={p.data}
         meId={p.meId}
         comments={comments}
@@ -354,8 +391,8 @@ export function ReviewsView(p: ReviewsViewProps) {
                       ) : null}
                     </span>
                   </div>
-                  {left.anchor ? renderThread(left.anchor, left.here) : null}
-                  {right.anchor ? renderThread(right.anchor, right.here) : null}
+                  {left.anchor ? renderThread(left.anchor, left.here, "old") : null}
+                  {right.anchor ? renderThread(right.anchor, right.here, "new") : null}
                 </div>
               );
             })
@@ -389,11 +426,91 @@ export function ReviewsView(p: ReviewsViewProps) {
     );
   };
 
+  // What approving does, or what it did: after the decision while the review is open, first once it is done.
+  const outcome = (
+    <div className="note">
+      <span className="eyebrow">{done ? "Approved" : "When approved"}</span>
+      {pr ? (
+        pr.status === "opened" ? (
+          <span>
+            Pull request{" "}
+            <a
+              href={pr.url ?? "#"}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-semibold"
+            >
+              #{pr.number} <ExternalLink size={12} />
+            </a>{" "}
+            opened to <span className="mono text-[12px]">{pr.repo}</span> on{" "}
+            <span className="mono text-[12px]">{pr.headBranch}</span>.
+          </span>
+        ) : pr.status === "closed" ? (
+          <span className="text-[12px] text-muted">
+            {pr.provider === "gitlab" ? "Merge request" : "Pull request"}{" "}
+            <a className="link" href={pr.url ?? "#"} target="_blank" rel="noreferrer">
+              {pr.provider === "gitlab" ? "!" : "#"}
+              {pr.number}
+            </a>{" "}
+            to <span className="mono text-[12px]">{pr.repo}</span> was closed after the veto.
+          </span>
+        ) : pr.status === "failed" ? (
+          <span>
+            The pull request to <span className="mono text-[12px]">{pr.repo}</span> could not be opened:{" "}
+            {pr.error}
+          </span>
+        ) : (
+          <span>
+            A pull request to <span className="mono text-[12px]">{pr.repo}</span> is proposed and waiting to
+            be opened.
+          </span>
+        )
+      ) : done ? (
+        <span>
+          #{r.taskNumber} is Done.{" "}
+          {opensChange
+            ? "No pull request was opened: the run recorded no base commit."
+            : project?.repoUrl
+              ? "Its documents stay on the board: research opens no pull request."
+              : "This project has no repository, so there is no pull request."}
+        </span>
+      ) : (
+        <span>
+          Approving marks #{r.taskNumber} Done
+          {opensChange ? (
+            <>
+              {" "}
+              and opens a pull request to <span className="mono text-[12px]">{project.repoUrl}</span>
+            </>
+          ) : null}
+          . Request changes sends {author?.name ?? "the author"} back with every comment in their pack.
+        </span>
+      )}
+      {opensChange ? (
+        <span className="chip warn" style={{ width: "fit-content", padding: "6px 10px", fontSize: 12 }}>
+          <span className="dot warn" />
+          Merging needs you
+        </span>
+      ) : null}
+      {done && r.summary ? (
+        <span className="text-[13px] leading-[1.5] text-ink-2">
+          <span className="text-muted">Last note:</span> {r.summary}
+        </span>
+      ) : null}
+    </div>
+  );
+
   return (
     <>
       <Topbar
         title={r.taskTitle ?? "Review"}
         long
+        back={
+          <Button size="sm" onClick={() => p.onSelect(null)}>
+            <ArrowLeft size={14} />
+            <span>All reviews</span>
+          </Button>
+        }
         left={
           <>
             <span className="mono shrink-0 text-[13px] text-muted">#{r.taskNumber}</span>
@@ -419,30 +536,26 @@ export function ReviewsView(p: ReviewsViewProps) {
                 <Avatar name={author.name} handle={author.handle} size="s" you={author.isYou} />
               ) : null}
               <span className="name">{author?.name ?? "someone"}</span>
-              <span className="text-faint">→</span>
+              <span className="text-muted">→</span>
               {reviewer ? (
                 <>
                   <Avatar name={reviewer.name} handle={reviewer.handle} size="s" you={reviewer.isYou} />
                   <span className="name">{reviewer.name}</span>
                 </>
               ) : null}
-              <span className="text-faint">+</span>
+              <span className="text-muted">+</span>
               <Avatar name="You" size="s" you />
               <span className="name">You</span>
             </div>
             <Button size="sm" onClick={() => p.onOpenTask(r.taskId)}>
               Open task
             </Button>
-            <Button size="sm" onClick={() => p.onSelect(null)}>
-              <ArrowLeft size={14} />
-              <span>All reviews</span>
-            </Button>
           </>
         }
       />
       <div className="review">
         <div className="files">
-          <div className="row" style={{ padding: "0 8px 10px" }}>
+          <div className="row files-h">
             <span className="eyebrow">
               {r.files.length} {r.files.length === 1 ? "file" : "files"}
             </span>
@@ -456,7 +569,9 @@ export function ReviewsView(p: ReviewsViewProps) {
               className={cn("file", i === fileIndex && "active")}
               onClick={() => setFileIndex(i)}
             >
-              <span className="name mono">{f.path}</span>
+              <span className="name mono" title={f.path}>
+                {f.path}
+              </span>
               <span className="mono shrink-0 text-[11px]">
                 {f.binary ? (
                   "binary"
@@ -476,10 +591,10 @@ export function ReviewsView(p: ReviewsViewProps) {
           ))}
           {r.files.length === 0 ? <Empty>The run produced no diff.</Empty> : null}
           {r.declaredOutputs.length ? (
-            <div className="mt-auto flex flex-col gap-1 border-t border-border px-2 pt-3 text-[12px] text-muted">
+            <div className="outputs mt-3 flex flex-col gap-1 border-t border-border px-2 pt-3 text-[12px] text-muted">
               <span className="font-semibold">Declared outputs</span>
               {r.declaredOutputs.map((o) => (
-                <span key={o} className="mono">
+                <span key={o} className="mono [overflow-wrap:anywhere]">
                   {o}
                 </span>
               ))}
@@ -497,20 +612,17 @@ export function ReviewsView(p: ReviewsViewProps) {
                   {file.status}
                   {file.binary ? " · binary, not shown" : ""}
                 </span>
-                <span className="seg ml-auto shrink-0" role="group" aria-label="Diff layout">
-                  <button
-                    className={cn("segb", layout === "unified" && "active")}
-                    onClick={() => setLayout("unified")}
-                  >
-                    Unified
-                  </button>
-                  <button
-                    className={cn("segb", layout === "split" && "active")}
-                    onClick={() => setLayout("split")}
-                  >
-                    Split
-                  </button>
-                </span>
+                <Segs
+                  size="sm"
+                  label="Diff layout"
+                  className="ml-auto shrink-0"
+                  value={layout}
+                  onChange={setLayout}
+                  options={[
+                    { value: "unified", label: "Unified" },
+                    { value: "split", label: "Split" },
+                  ]}
+                />
               </div>
               <div className="diff">{file.hunks.map(renderHunk)}</div>
             </>
@@ -519,21 +631,34 @@ export function ReviewsView(p: ReviewsViewProps) {
           )}
         </div>
         <aside className="rpanel">
+          {done ? outcome : null}
           <div className="flex flex-col gap-2">
             <span className="eyebrow">Checks</span>
             <div className="checks">
-              {r.checks.map((c) => (
-                <div key={c.id} className={cn("check", c.ok === false && "warn")}>
-                  {c.ok === true ? (
-                    <Check size={14} style={{ color: "var(--accent)" }} />
-                  ) : c.ok === false ? (
-                    <AlertTriangle size={14} style={{ color: "var(--warn)" }} />
-                  ) : (
-                    <Minus size={14} style={{ color: "var(--faint)" }} />
-                  )}
-                  <span>{c.title}</span>
-                </div>
-              ))}
+              {[...r.checks]
+                .sort((a, b) => checkRank(a.ok) - checkRank(b.ok))
+                .map((c) => (
+                  <div key={c.id} className={cn("check", c.ok === false && "warn")}>
+                    {c.ok === true ? (
+                      <Check size={14} style={{ color: "var(--accent)" }} />
+                    ) : c.ok === false ? (
+                      <AlertTriangle size={14} style={{ color: "var(--warn)" }} />
+                    ) : (
+                      <Minus size={14} style={{ color: "var(--faint)" }} />
+                    )}
+                    <span>
+                      {c.title.split(/(https?:\/\/\S+)/).map((part, i) =>
+                        i % 2 ? (
+                          <span key={i} className="mono text-[12px] break-all">
+                            {part}
+                          </span>
+                        ) : (
+                          part
+                        ),
+                      )}
+                    </span>
+                  </div>
+                ))}
               {openComments ? (
                 <div className="check warn">
                   <AlertTriangle size={14} style={{ color: "var(--warn)" }} />
@@ -642,16 +767,19 @@ export function ReviewsView(p: ReviewsViewProps) {
             </div>
           </div>
           {!done ? (
-            <div className="flex flex-col gap-2">
+            <div className="decide flex flex-col gap-2">
+              <label htmlFor="review-note" className="text-[13px] font-semibold text-ink-2">
+                Note for the author (optional)
+              </label>
               <textarea
+                id="review-note"
                 className="input"
                 rows={2}
-                placeholder="Note for the author (optional)"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
               <Button
-                variant="accent"
+                variant="primary"
                 className="block"
                 disabled={busy || !canDecide || r.taskStatus === "doing"}
                 onClick={() => void decide((summary) => p.onApprove(r.id, summary))}
@@ -666,85 +794,9 @@ export function ReviewsView(p: ReviewsViewProps) {
                 {r.status === "changes_requested" ? "Sent back to the author" : "Request changes"}
               </Button>
             </div>
-          ) : canVeto ? (
-            <Button
-              variant="danger"
-              className="block"
-              disabled={busy}
-              onClick={() => {
-                const why = window.prompt("Veto this approval? Say why; the task goes back to In review.");
-                if (why?.trim()) void act(() => p.onVeto(r.id, why.trim()));
-              }}
-            >
-              Veto approval
-            </Button>
           ) : null}
-          <div className="note">
-            <span className="eyebrow">{done ? "Approved" : "When approved"}</span>
-            {pr ? (
-              pr.status === "opened" ? (
-                <span>
-                  Pull request{" "}
-                  <a
-                    href={pr.url ?? "#"}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold"
-                  >
-                    #{pr.number} <ExternalLink size={12} />
-                  </a>{" "}
-                  opened to <span className="mono text-[12px]">{pr.repo}</span> on{" "}
-                  <span className="mono text-[12px]">{pr.headBranch}</span>.
-                </span>
-              ) : pr.status === "closed" ? (
-                <span className="text-[12px] text-muted">
-                  {pr.provider === "gitlab" ? "Merge request" : "Pull request"}{" "}
-                  <a className="link" href={pr.url ?? "#"} target="_blank" rel="noreferrer">
-                    {pr.provider === "gitlab" ? "!" : "#"}
-                    {pr.number}
-                  </a>{" "}
-                  to <span className="mono text-[12px]">{pr.repo}</span> was closed after the veto.
-                </span>
-              ) : pr.status === "failed" ? (
-                <span>
-                  The pull request to <span className="mono text-[12px]">{pr.repo}</span> could not be opened:{" "}
-                  {pr.error}
-                </span>
-              ) : (
-                <span>
-                  A pull request to <span className="mono text-[12px]">{pr.repo}</span> is proposed and
-                  waiting to be opened.
-                </span>
-              )
-            ) : done ? (
-              <span>
-                #{r.taskNumber} is Done.{" "}
-                {opensChange
-                  ? "No pull request was opened: the run recorded no base commit."
-                  : project?.repoUrl
-                    ? "Its documents stay on the board: research opens no pull request."
-                    : "This project has no repository, so there is no pull request."}
-              </span>
-            ) : (
-              <span>
-                Approving marks #{r.taskNumber} Done
-                {opensChange ? (
-                  <>
-                    {" "}
-                    and opens a pull request to <span className="mono text-[12px]">{project.repoUrl}</span>
-                  </>
-                ) : null}
-                . Request changes sends {author?.name ?? "the author"} back with every comment in their pack.
-              </span>
-            )}
-            {opensChange ? (
-              <span className="chip warn" style={{ width: "fit-content", padding: "6px 10px", fontSize: 12 }}>
-                <span className="dot warn" />
-                Merging needs you
-              </span>
-            ) : null}
-          </div>
-          {r.summary ? (
+          {!done ? outcome : null}
+          {!done && r.summary ? (
             <div className="text-[12px] text-muted">
               Last note: <span className="text-ink-2">{r.summary}</span>
             </div>
@@ -761,6 +813,21 @@ export function ReviewsView(p: ReviewsViewProps) {
               </span>
             ) : null}
           </div>
+          {done && canVeto ? (
+            <div className="border-t border-[var(--border-soft)] pt-4">
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  const why = window.prompt("Veto this approval? Say why; the task goes back to In review.");
+                  if (why?.trim()) void act(() => p.onVeto(r.id, why.trim()));
+                }}
+              >
+                Veto approval
+              </Button>
+            </div>
+          ) : null}
         </aside>
       </div>
     </>
@@ -774,6 +841,8 @@ const sameAnchorA = (a: Anchor, b: Anchor) =>
   (a.oldLine ?? null) === (b.oldLine ?? null);
 
 function Thread(p: {
+  /** Split layout only: the half of the diff the thread's line is on. */
+  side?: "old" | "new";
   data: CompanyData;
   meId?: string;
   comments: ReviewComment[];
@@ -787,7 +856,14 @@ function Thread(p: {
   const [body, setBody] = useState("");
   const round = p.comments[0]?.round;
   return (
-    <div className={cn("cthread", p.resolved && "resolved")}>
+    <div
+      className={cn(
+        "cthread",
+        p.side && `split-${p.side}`,
+        p.resolved && "resolved",
+        p.comments.length === 0 && "new",
+      )}
+    >
       {p.comments.map((c) => {
         const a = actorInfo(p.data, c.author, p.meId);
         return (
@@ -813,12 +889,13 @@ function Thread(p: {
           }}
         >
           <input
+            className="input sm"
             placeholder={p.comments.length ? "Reply…" : "Comment…"}
             autoComplete="off"
             value={body}
             onChange={(e) => setBody(e.target.value)}
           />
-          <Button size="sm" type="submit" disabled={!body.trim()}>
+          <Button variant="primary" size="sm" type="submit" disabled={!body.trim()}>
             {p.comments.length ? "Reply" : "Comment"}
           </Button>
           {p.composing && !p.comments.length ? (
@@ -854,14 +931,14 @@ function Criteria(p: {
       <span className="eyebrow">Acceptance criteria</span>
       <div className="checks">
         {p.criteria.map((c, i) => (
-          <div key={i} className="check" style={{ justifyContent: "space-between" }}>
+          <div key={i} className="check justify-between">
             <span>
               {c.text} <span className="text-muted">({c.weight})</span>
             </span>
             {p.canScore ? (
               <input
-                className="input"
-                style={{ width: 64, padding: "3px 6px" }}
+                className="input sm mono text-right"
+                aria-label={c.text}
                 type="number"
                 min={0}
                 max={1}
@@ -870,7 +947,7 @@ function Criteria(p: {
                 onChange={(e) => setDraft((d) => ({ ...d, [i]: e.target.value }))}
               />
             ) : (
-              <span className="mono text-[12px]">{value(i) || "—"}</span>
+              <span className="mono w-[72px] shrink-0 text-right text-[12px]">{value(i) || "—"}</span>
             )}
           </div>
         ))}
@@ -878,6 +955,7 @@ function Criteria(p: {
       {p.canScore ? (
         <Button
           size="sm"
+          className="self-start"
           disabled={!dirty || p.busy}
           onClick={() => {
             const scores = Object.entries(draft)

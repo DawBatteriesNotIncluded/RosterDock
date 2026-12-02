@@ -31,8 +31,8 @@ export function runTone(status: Run["status"]): "ok" | "warn" | "bad" | "info" |
     case "failed":
     case "blocked":
       return "bad";
+    // Finished is a muted state: blue means a review or a mention, never a run that ended.
     case "completed":
-      return "info";
     default:
       return "muted";
   }
@@ -124,6 +124,8 @@ export function eventLine(ev: RunEvent): { text: string; tone: "muted" | "ink" |
 
 export function RunPanel(p: RunPanelProps) {
   const [runs, setRuns] = useState<Run[]>([]);
+  // Until the task's runs arrive the panel is loading; it never says Not started about a finished task.
+  const [runsLoaded, setRunsLoaded] = useState(false);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
@@ -132,10 +134,18 @@ export function RunPanel(p: RunPanelProps) {
   const earlier = runs.filter((r) => r !== latest);
   const live = latest ? LIVE.includes(latest.status) : false;
 
+  useEffect(() => {
+    setRuns([]);
+    setRunsLoaded(false);
+  }, [p.task.id]);
   // Load the run list whenever the task changes shape (SSE refreshes bump updatedAt).
   useEffect(() => {
     let alive = true;
-    void p.loadRuns(p.task.id).then((r) => alive && setRuns(r));
+    void p.loadRuns(p.task.id).then((r) => {
+      if (!alive) return;
+      setRuns(r);
+      setRunsLoaded(true);
+    });
     return () => {
       alive = false;
     };
@@ -179,7 +189,7 @@ export function RunPanel(p: RunPanelProps) {
           {latest ? (
             <Pill tone={runTone(latest.status)}>{runLabel(latest.status)}</Pill>
           ) : (
-            <span className="text-[13px] text-muted">Not started</span>
+            <span className="text-[13px] text-muted">{runsLoaded ? "Not started" : "Loading…"}</span>
           )}
           {latest ? (
             <span className="text-[12px] text-muted">
@@ -202,7 +212,7 @@ export function RunPanel(p: RunPanelProps) {
           ) : p.assigneeIsTeammate && isOpenTask(p.task.status) ? (
             <Button
               size="sm"
-              variant="accent"
+              variant="primary"
               disabled={busy}
               onClick={() => void act(() => p.onStart(p.task.id))}
             >
@@ -212,7 +222,10 @@ export function RunPanel(p: RunPanelProps) {
           ) : null}
         </div>
       </div>
-      {!p.assigneeIsTeammate && !latest ? <Empty>Assign a teammate to run this task.</Empty> : null}
+      {runsLoaded && !p.assigneeIsTeammate && !latest ? (
+        <Empty>Assign a teammate to run this task.</Empty>
+      ) : null}
+      {/* What happened comes first: where the run is, the outcome, then the numbers and the log. */}
       {latest ? (
         <dl className="kv">
           <dt>Now</dt>
@@ -228,6 +241,17 @@ export function RunPanel(p: RunPanelProps) {
                       `${runLabel(latest.status)} ${relativeTime(latest.finishedAt ?? latest.createdAt)}`))}
             </span>
           </dd>
+        </dl>
+      ) : null}
+      {latest?.status === "blocked" || latest?.status === "failed" ? (
+        <div className="blockbox">
+          <b>{latest.blocker?.what ?? latest.error ?? "The run did not finish."}</b>
+          {latest.blocker?.why ? <span>{latest.blocker.why}</span> : null}
+        </div>
+      ) : null}
+      {latest?.summary && latest.status === "completed" ? <div className="note">{latest.summary}</div> : null}
+      {latest ? (
+        <dl className="kv">
           <dt>Tokens</dt>
           <dd className="mono">
             {fmtTokens((detail ?? latest).totalTokens)}
@@ -251,19 +275,12 @@ export function RunPanel(p: RunPanelProps) {
           ) : null}
         </dl>
       ) : null}
-      {latest?.status === "blocked" || latest?.status === "failed" ? (
-        <div className="blockbox">
-          <b>{latest.blocker?.what ?? latest.error ?? "The run did not finish."}</b>
-          {latest.blocker?.why ? <span>{latest.blocker.why}</span> : null}
-        </div>
-      ) : null}
-      {latest?.summary && latest.status === "completed" ? <div className="note">{latest.summary}</div> : null}
       {detail ? (
         <>
           <span className="eyebrow">Log</span>
           <div
             ref={logRef}
-            className="card p-3 text-[12px] leading-relaxed"
+            className="card shrink-0 p-3 text-[12px] leading-relaxed"
             style={{ maxHeight: 260, overflow: "auto", background: "var(--ground)" }}
           >
             {detail.events.length === 0 ? <span className="text-muted">Nothing yet.</span> : null}
@@ -278,7 +295,7 @@ export function RunPanel(p: RunPanelProps) {
                     line.tone === "bad" && "text-bad",
                   )}
                 >
-                  <span className="mono shrink-0 text-faint">{ev.at.slice(11, 19)}</span>
+                  <span className="mono shrink-0 text-muted">{ev.at.slice(11, 19)}</span>
                   <span className="min-w-0 break-words">{line.text}</span>
                 </div>
               );
@@ -370,20 +387,24 @@ export function OutputsPanel({
   const row = (a: Artifact, note?: string) => (
     <div key={a.id} className={cn("outfile", open?.id === a.id && "selected")}>
       <span className="flex min-w-0 flex-col text-left">
-        <span className="mono truncate text-[12px]">{a.path}</span>
-        <span className="text-[11px] text-muted">
+        <span className="mono truncate text-[13px]" title={a.path}>
+          {a.path}
+        </span>
+        <span className="text-[12px] text-muted">
           {a.bytes.toLocaleString()} bytes · {relativeTime(a.createdAt)}
           {note ? ` · ${note}` : ""}
         </span>
       </span>
-      <span className="flex items-center gap-3 text-[12px]">
-        <button
+      {/* A file's actions are buttons in ink; green only ever means a teammate is working. */}
+      <span className="flex shrink-0 items-center gap-2">
+        <Button
+          size="sm"
           onClick={() => (open?.id === a.id ? setOpen(null) : void loadArtifact(a.runId, a.id).then(setOpen))}
         >
-          <span className="text-accent">{open?.id === a.id ? "Close" : "Open"}</span>
-        </button>
+          {open?.id === a.id ? "Close" : "Open"}
+        </Button>
         {downloadUrl ? (
-          <a className="text-accent" href={downloadUrl(a.runId, a.id)} download>
+          <a className="btn ghost sm" href={downloadUrl(a.runId, a.id)} download>
             Download
           </a>
         ) : null}
@@ -435,18 +456,18 @@ export function OutputsPanel({
         <Empty>No outputs yet. They appear here when a run finishes.</Empty>
       ) : null}
       {list.length > delivered.length + others.length ? (
-        <button className="self-start" onClick={() => setEverything(!everything)}>
-          <span className="text-[12px] text-accent">
-            {everything ? "Hide" : "Show"} every version from every run ({list.length})
-          </span>
-        </button>
+        <Button size="sm" className="self-start" onClick={() => setEverything(!everything)}>
+          {everything ? "Hide" : "Show"} every version from every run ({list.length})
+        </Button>
       ) : null}
       {everything ? <div className="flex flex-col gap-2">{list.map((a) => row(a, a.kind))}</div> : null}
       {open ? (
         <div className="flex flex-col gap-1.5">
           <div className="row">
-            <span className="mono text-[12px]">{open.path}</span>
-            <button className="text-[12px] text-muted" onClick={() => setOpen(null)}>
+            <span className="mono min-w-0 truncate text-[12px]" title={open.path}>
+              {open.path}
+            </span>
+            <button className="shrink-0 text-[12px] text-muted" onClick={() => setOpen(null)}>
               Close
             </button>
           </div>

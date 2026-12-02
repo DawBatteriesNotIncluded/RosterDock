@@ -6,7 +6,7 @@
 import { useState } from "react";
 import type { ToolMode } from "@rosterdock/shared";
 import type { CompanyData, Project } from "../api/types.ts";
-import { Button, Pill } from "../components/ui.tsx";
+import { Button, CardHeader, Empty, FormError } from "../components/ui.tsx";
 import { DomainsField } from "./WebDomains.tsx";
 
 export interface ClientPoliciesPanelProps {
@@ -63,11 +63,11 @@ export function ClientPoliciesPanel(p: ClientPoliciesPanelProps) {
     label: string,
   ) => (
     <select
+      className="select"
       value={value}
       disabled={disabled}
       aria-label={label}
       onChange={(e) => onChange(e.target.value as ToolMode | "")}
-      style={{ fontSize: 12, padding: "2px 6px" }}
     >
       <option value="">As granted</option>
       <option value="ask">{MODE_LABEL.ask}</option>
@@ -76,83 +76,83 @@ export function ClientPoliciesPanel(p: ClientPoliciesPanelProps) {
     </select>
   );
   return (
-    <div className="card flex flex-col gap-3 px-[18px] py-4">
-      <div className="flex flex-col gap-0.5">
-        <span className="font-semibold">Client policies</span>
-        <span className="hint">
-          What each project's client allows with each connection. A cap here only narrows a teammate's
-          toolbox; it never widens it. "As granted" says nothing. The default applies to connections without a
-          cap.
-          {web
-            ? ` Web sites narrows what ${web.name} may read for that client's work to these domains and the sites under them; empty says nothing.`
-            : ""}
-        </span>
-      </div>
-      {error ? <Pill tone="bad">{error}</Pill> : null}
-      {p.data.projects.length === 0 || connections.length === 0 ? (
-        <span className="hint">
-          {connections.length === 0 ? "Add a connection first." : "No projects yet."}
-        </span>
+    <section className="card card-pad flex flex-col gap-3" aria-labelledby="client-policies-title">
+      <CardHeader id="client-policies-title" title="Client policies">
+        What each project's client allows with each connection. A cap here only narrows a teammate's toolbox;
+        it never widens it. "As granted" says nothing. The default applies to connections without a cap.
+        {web
+          ? ` Web sites narrows what ${web.name} may read for that client's work to these domains and the sites under them; empty says nothing.`
+          : ""}
+      </CardHeader>
+      {error ? <FormError>{error}</FormError> : null}
+      {connections.length === 0 ? (
+        <Empty variant="section" title="Add a connection first." />
+      ) : p.data.projects.length === 0 ? (
+        <Empty variant="section" title="No projects yet.">
+          Add a project on the Company page and its client gets a row here.
+        </Empty>
       ) : (
-        <table className="costs">
-          <thead>
-            <tr>
-              <th>Project · client</th>
-              <th>Default</th>
-              {connections.map((c) => (
-                <th key={c.id} className="mono">
-                  {c.name}
-                </th>
-              ))}
-              {web ? <th>Web sites</th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {p.data.projects.map((pr) => (
-              <tr key={pr.id}>
-                <td>
-                  <span className="font-semibold">{pr.name}</span>
-                  <span className="hint"> · {pr.client}</span>
-                </td>
-                <td>
-                  {select(
-                    pr.clientPolicy.default ?? "",
-                    (v) => void set(pr, (pol) => ({ ...pol, default: v === "" ? null : v })),
-                    !p.canEdit || busy === pr.id,
-                    `${pr.name} default`,
-                  )}
-                </td>
+        <div className="-mx-1 overflow-x-auto px-1">
+          <table className="costs">
+            <thead>
+              <tr>
+                <th>Project · client</th>
+                <th>Default</th>
                 {connections.map((c) => (
-                  <td key={c.id}>
+                  <th key={c.id} className="mono">
+                    {c.name}
+                  </th>
+                ))}
+                {web ? <th>Web sites</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {p.data.projects.map((pr) => (
+                <tr key={pr.id}>
+                  <td>
+                    <span className="font-semibold">{pr.name}</span>
+                    <span className="hint"> · {pr.client}</span>
+                  </td>
+                  <td>
                     {select(
-                      capFor(pr.clientPolicy, c.name),
-                      (v) =>
-                        void set(pr, (pol) => {
-                          const caps = { ...pol.caps };
-                          if (v === "") delete caps[c.name];
-                          else caps[c.name] = v;
-                          return { ...pol, caps };
-                        }),
+                      pr.clientPolicy.default ?? "",
+                      (v) => void set(pr, (pol) => ({ ...pol, default: v === "" ? null : v })),
                       !p.canEdit || busy === pr.id,
-                      `${pr.name} ${c.name}`,
+                      `${pr.name} default`,
                     )}
                   </td>
-                ))}
-                {web ? (
-                  <td>
-                    <DomainsField
-                      label={`${pr.name} web sites`}
-                      value={pr.clientPolicy.webDomains}
-                      placeholder="as the company's"
-                      disabled={!p.canEdit || busy === pr.id}
-                      onSave={(domains) => set(pr, (pol) => withWebDomains(pol, domains))}
-                    />
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  {connections.map((c) => (
+                    <td key={c.id}>
+                      {select(
+                        capFor(pr.clientPolicy, c.name),
+                        (v) =>
+                          void set(pr, (pol) => {
+                            const caps = { ...pol.caps };
+                            if (v === "") delete caps[c.name];
+                            else caps[c.name] = v;
+                            return { ...pol, caps };
+                          }),
+                        !p.canEdit || busy === pr.id,
+                        `${pr.name} ${c.name}`,
+                      )}
+                    </td>
+                  ))}
+                  {web ? (
+                    <td>
+                      <DomainsField
+                        label={`${pr.name} web sites`}
+                        value={pr.clientPolicy.webDomains}
+                        placeholder="as the company's"
+                        disabled={!p.canEdit || busy === pr.id}
+                        onSave={(domains) => set(pr, (pol) => withWebDomains(pol, domains))}
+                      />
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {p.canEdit && p.data.projects.some((pr) => policyNarrows(pr.clientPolicy)) ? (
         <div>
@@ -167,6 +167,6 @@ export function ClientPoliciesPanel(p: ClientPoliciesPanelProps) {
           </Button>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }

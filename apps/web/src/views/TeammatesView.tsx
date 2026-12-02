@@ -2,7 +2,7 @@ import type { PlannerKind, PlannerSettings, ToolMode, UpdateTeammateInput } from
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CompanyData, Inbox, PlannerInfo, Teammate, ToolboxEntry } from "../api/types.ts";
-import { Avatar, Button, Dot, Empty, Field, Tip, Topbar } from "../components/ui.tsx";
+import { Avatar, Button, CardHeader, CtaCard, Dot, Empty, Field, Tip, Topbar } from "../components/ui.tsx";
 import { cn } from "../lib/cn.ts";
 import { driftLine, engineChoices, relativeTime, standingDrift, teammateStatus } from "../lib/format.ts";
 import { companyManager } from "./office/layout.ts";
@@ -117,22 +117,22 @@ function InboxPanel({ t, load }: { t: Teammate; load: TeammatesViewProps["loadIn
   }, [t.id, t.updatedAt, load]);
   if (!inbox) return null;
   return (
-    <>
-      <span className="eyebrow">Inbox{inbox.unread ? ` · ${inbox.unread} new since the last run` : ""}</span>
+    <section className="card card-pad flex flex-col gap-3">
+      <CardHeader title="Inbox" meta={inbox.unread ? `· ${inbox.unread} new since the last run` : null} />
       {inbox.items.length ? (
         <div className="flex flex-col gap-1">
           {inbox.items.slice(0, 12).map((i) => (
             <div key={i.id} className="flex items-center gap-2 text-[13px]">
               <Dot tone={i.unread ? "info" : "idle"} />
               <span className={cn(!i.unread && "text-muted")}>{i.text}</span>
-              <span className="text-muted text-[12px] ml-auto">{relativeTime(i.at)}</span>
+              <span className="text-muted text-[12px] ml-auto whitespace-nowrap">{relativeTime(i.at)}</span>
             </div>
           ))}
         </div>
       ) : (
         <span className="text-muted text-[13px]">Nothing addressed to {t.name} yet.</span>
       )}
-    </>
+    </section>
   );
 }
 
@@ -313,11 +313,11 @@ function Editor({
   );
   return (
     <div className="editor">
-      <div className="row">
+      <div className="editor-head">
         <div className="flex items-center gap-3">
           <Avatar name={t.name} handle={t.handle} size="xl" />
           <div className="flex flex-col">
-            <span className="text-[18px] font-semibold">{t.name}</span>
+            <span className="t-panel">{t.name}</span>
             <span className={cn("status", st.tone === "bad" && "bad", st.tone === "info" && "info")}>
               <Dot tone={st.tone} />
               {st.text}
@@ -332,124 +332,136 @@ function Editor({
             ))}
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
+          {dirty ? <span className="hint">Unsaved changes</span> : null}
           <Button variant="primary" disabled={!dirty || busy} onClick={() => void save()}>
             Save
           </Button>
         </div>
       </div>
-      <div className="grid2">
-        <Field label="Name" hint={`Handle: @${t.handle}`}>
-          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        </Field>
-        <Field label="Role">
-          <input value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
-        </Field>
-      </div>
+      <section className="card card-pad flex flex-col gap-3">
+        <div className="grid2">
+          <Field label="Name" hint={`Handle: @${t.handle}`}>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </Field>
+          <Field label="Role">
+            <input value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
+          </Field>
+        </div>
+      </section>
       <InboxPanel t={t} load={loadInbox} />
-      <span className="eyebrow">Brain</span>
-      {planner ? (
-        <>
+      <section className="card card-pad flex flex-col gap-3">
+        <CardHeader title="Brain" />
+        {planner ? (
+          <>
+            <div className="grid2">
+              <Field label="Engine" hint={plannerHint(info, plan.via)}>
+                <select
+                  value={plan.via}
+                  onChange={(e) => setPlan({ ...plan, via: e.target.value as PlannerSettings["via"] })}
+                >
+                  {plannerChoices(info, plan.via).map(([via, label]) => (
+                    <option key={via} value={via}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {plan.via === "codex_cli" ? (
+                <Field label="Model" hint="Empty takes Codex's own default.">
+                  <input
+                    value={plan.model ?? ""}
+                    placeholder="Codex's default"
+                    onChange={(e) => setPlan({ ...plan, model: e.target.value })}
+                    className="mono"
+                  />
+                </Field>
+              ) : (
+                <Field
+                  label="Model"
+                  hint={
+                    plan.via === "none"
+                      ? "Kept for when he plans with a model again."
+                      : "The Claude model he plans with."
+                  }
+                >
+                  <input
+                    value={form.model}
+                    onChange={(e) => setForm({ ...form, model: e.target.value })}
+                    className="mono"
+                  />
+                </Field>
+              )}
+              {effortField("plan")}
+            </div>
+            <span className="footnote">
+              {info
+                ? plannerLine(info)
+                : unasked
+                  ? "The board did not say what it has; reload to ask again."
+                  : "Asking the board what it has…"}{" "}
+              Peter plans on the board, not on a worker: with a model CLI signed in where the board runs, on
+              its own plan, or the Anthropic API with the board&apos;s key. The department leads plan with the
+              same engine.
+            </span>
+          </>
+        ) : (
           <div className="grid2">
-            <Field label="Engine" hint={plannerHint(info, plan.via)}>
-              <select
-                value={plan.via}
-                onChange={(e) => setPlan({ ...plan, via: e.target.value as PlannerSettings["via"] })}
-              >
-                {plannerChoices(info, plan.via).map(([via, label]) => (
-                  <option key={via} value={via}>
-                    {label}
+            <Field label="Engine">
+              <select value={form.engine} onChange={(e) => setForm({ ...form, engine: e.target.value })}>
+                {engineChoices(form.engine).map(([k, l]) => (
+                  <option key={k} value={k}>
+                    {l}
                   </option>
                 ))}
               </select>
             </Field>
-            {plan.via === "codex_cli" ? (
-              <Field label="Model" hint="Empty takes Codex's own default.">
-                <input
-                  value={plan.model ?? ""}
-                  placeholder="Codex's default"
-                  onChange={(e) => setPlan({ ...plan, model: e.target.value })}
-                  className="mono"
-                />
-              </Field>
-            ) : (
-              <Field
-                label="Model"
-                hint={
-                  plan.via === "none"
-                    ? "Kept for when he plans with a model again."
-                    : "The Claude model he plans with."
-                }
-              >
-                <input
-                  value={form.model}
-                  onChange={(e) => setForm({ ...form, model: e.target.value })}
-                  className="mono"
-                />
-              </Field>
-            )}
-            {effortField("plan")}
+            <Field
+              label="Model"
+              hint="Set per teammate. A reasoning-heavy profile on a trivial task burns tokens."
+            >
+              <input
+                value={form.model}
+                onChange={(e) => setForm({ ...form, model: e.target.value })}
+                className="mono"
+              />
+            </Field>
+            {effortField("run")}
           </div>
-          <span className="hint">
-            {info
-              ? plannerLine(info)
-              : unasked
-                ? "The board did not say what it has; reload to ask again."
-                : "Asking the board what it has…"}{" "}
-            Peter plans on the board, not on a worker: with a model CLI signed in where the board runs, on its
-            own plan, or the Anthropic API with the board&apos;s key. The department leads plan with the same
-            engine.
-          </span>
-        </>
-      ) : (
-        <div className="grid2">
-          <Field label="Engine">
-            <select value={form.engine} onChange={(e) => setForm({ ...form, engine: e.target.value })}>
-              {engineChoices(form.engine).map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field
-            label="Model"
-            hint="Set per teammate. A reasoning-heavy profile on a trivial task burns tokens."
-          >
-            <input
-              value={form.model}
-              onChange={(e) => setForm({ ...form, model: e.target.value })}
-              className="mono"
-            />
-          </Field>
-          {effortField("run")}
+        )}
+      </section>
+      <section className="card card-pad flex flex-col gap-3">
+        <CardHeader title="Persona" />
+        <Field label="Job description" hint="Names only: never paste credential values here.">
+          <textarea
+            value={form.personaMd}
+            onChange={(e) => setForm({ ...form, personaMd: e.target.value })}
+          />
+        </Field>
+        <Field label="Playbooks" hint="Separate playbooks with a line containing only ---">
+          <textarea
+            value={form.playbooks}
+            onChange={(e) => setForm({ ...form, playbooks: e.target.value })}
+            style={{ minHeight: 90 }}
+          />
+        </Field>
+      </section>
+      <section className="card card-pad flex flex-col gap-3">
+        <CardHeader title="Departments" />
+        <div className="chips">
+          {t.departments.map((d) => (
+            <span key={d.id} className="chipmate" style={{ padding: "3px 8px" }}>
+              {d.name}
+              {d.isLead ? " · lead" : ""}
+            </span>
+          ))}
+          {t.departments.length === 0 ? (
+            <span className="text-[12px] text-muted">Not in a department yet. Seat them in Departments.</span>
+          ) : null}
         </div>
-      )}
-      <span className="eyebrow">Persona</span>
-      <Field label="Job description" hint="Names only: never paste credential values here.">
-        <textarea value={form.personaMd} onChange={(e) => setForm({ ...form, personaMd: e.target.value })} />
-      </Field>
-      <Field label="Playbooks" hint="Separate playbooks with a line containing only ---">
-        <textarea
-          value={form.playbooks}
-          onChange={(e) => setForm({ ...form, playbooks: e.target.value })}
-          style={{ minHeight: 90 }}
-        />
-      </Field>
-      <span className="eyebrow">Departments</span>
-      <div className="chips">
-        {t.departments.map((d) => (
-          <span key={d.id} className="chipmate" style={{ padding: "3px 8px" }}>
-            {d.name}
-            {d.isLead ? " · lead" : ""}
-          </span>
-        ))}
-        {t.departments.length === 0 ? (
-          <span className="text-[12px] text-muted">Not in a department yet. Seat them in Departments.</span>
-        ) : null}
-      </div>
-      <span className="eyebrow">Toolbox</span>
-      <div className="card mcp">
+      </section>
+      <section className="card card-pad flex flex-col gap-3">
+        <CardHeader title="Toolbox" />
         {data.connections.length === 0 ? (
           <span className="text-[13px] text-muted">
             No connections yet. Add one in Settings; then grant it here with a mode.
@@ -464,14 +476,14 @@ function Editor({
                 onChange={(g) => setState((s) => ({ ...s, draft: withGrant(s.draft, c.name, g) }))}
               />
             ))}
-            <span className="text-[12px] text-muted">
+            <span className="footnote">
               This is the ceiling. Reads you allow run; writes you allow wait for you in Approvals; anything
               set to never is not listed to the teammate and refused if called. A read-only department caps a
               connection at read for its tasks; a project's client policy caps it again. Nothing widens it.
             </span>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
@@ -548,7 +560,17 @@ export function TeammatesView(p: TeammatesViewProps) {
               }
             />
           ) : (
-            <Empty>Hire a teammate from a template to start.</Empty>
+            <Empty
+              action={
+                <CtaCard
+                  layout="row"
+                  icon={<Plus size={20} />}
+                  title="Hire from template"
+                  description="Hire a teammate from a template to start."
+                  onClick={p.onHire}
+                />
+              }
+            />
           )}
         </div>
       </div>

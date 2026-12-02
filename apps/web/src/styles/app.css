@@ -18,6 +18,13 @@
   padding: 20px 14px;
   background: var(--panel);
   border-right: 1px solid var(--border);
+  /* Scrolls when the viewport is shorter than the nav and footer, so the user row and Sign out stay
+     reachable: .app clips everything below the viewport. */
+  overflow-y: auto;
+}
+/* Each row keeps its height in a short window and the sidebar scrolls, rather than squeezing the rows. */
+.sidebar > * {
+  flex-shrink: 0;
 }
 .brand {
   display: flex;
@@ -44,14 +51,18 @@
   flex-shrink: 0;
   color: var(--btn-ink);
 }
+/* A long company name reads on up to two lines, and whole on hover (the brand button's title). */
 .brand-name {
   font-weight: 600;
   font-size: 15px;
+  line-height: 20px;
   letter-spacing: -0.01em;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 120px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 .company-menu {
   position: absolute;
@@ -64,6 +75,27 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.company-menu .nav {
+  padding: 8px 10px;
+}
+/* The current company carries a check; the others keep its room so every name starts at the same place. */
+.company-menu .menu-check {
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--ink);
+}
+/* Create a company is an action, not a state: ink-2 under a line, never green. */
+.company-menu .menu-action {
+  color: var(--ink-2);
+  border-top: 1px solid var(--border-soft);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  margin-top: 4px;
+  padding-top: 10px;
+}
+.menu-action svg {
+  color: var(--muted);
 }
 .nav {
   display: flex;
@@ -78,8 +110,19 @@
   border: 1px solid transparent;
   transition: background 0.12s;
 }
-.nav:hover {
-  background: var(--surface-2);
+/* Hover is a step darker than the panel in light and lighter in dark, so it shows in both themes and never
+   looks like the current page (surface, a line and 600). */
+.nav:hover:not(.active),
+.theme-toggle:hover {
+  background: var(--border);
+  color: var(--ink);
+}
+.nav:hover:not(.active) svg {
+  color: var(--ink);
+}
+/* The grey Reviews count keeps its shape on the hovered row. */
+.nav:hover:not(.active) .badge:not(.warn) {
+  background: var(--surface);
 }
 .nav.active {
   background: var(--surface);
@@ -99,6 +142,8 @@
   color: var(--ink);
 }
 .badge {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 600;
   color: var(--ink);
@@ -108,12 +153,11 @@
   min-width: 20px;
   text-align: center;
 }
+/* Needs you: amber ink on the amber tint with its line, readable in light, dark and the OS's dark. */
 .badge.warn {
-  color: #fff;
-  background: var(--warn);
-}
-:root[data-theme="dark"] .badge.warn {
-  color: #141513;
+  color: var(--warn-ink);
+  background: var(--warn-soft);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
 }
 .sidebar-foot {
   margin-top: auto;
@@ -139,9 +183,92 @@
   font-size: 13px;
   width: 100%;
 }
-.theme-toggle:hover {
-  background: var(--surface-2);
-  color: var(--ink);
+/* The Structure label over the second group of the nav. */
+.nav-group {
+  padding: 14px 10px 4px;
+}
+/* The rail's tooltips name an icon; on a wide sidebar the label is in sight, so they never show. */
+@media (min-width: 960px) {
+  .tip.rail-tip {
+    display: none;
+  }
+}
+/* Under 960 wide the sidebar is a 64px rail of icons. Each label stays in the page for screen readers and
+   shows as a tooltip on hover and keyboard focus; the company menu opens beside the rail. */
+@media (max-width: 959px) {
+  /* Positioned, so the hidden labels stay inside its scroll and never lengthen the page. */
+  .sidebar {
+    position: relative;
+    width: 64px;
+    padding: 16px 10px;
+    align-items: center;
+  }
+  .brand {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .brand-text,
+  .brand-chev,
+  .nav-label,
+  .me-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sidebar > .nav,
+  .theme-toggle {
+    width: 44px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+    position: relative;
+  }
+  .nav .badge {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    min-width: 16px;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .nav-group {
+    padding: 0;
+    margin: 10px 4px;
+    height: 0;
+    width: 36px;
+    border-top: 1px solid var(--border);
+  }
+  .me {
+    padding: 6px 0;
+    justify-content: center;
+  }
+  .company-menu {
+    position: fixed;
+    top: 64px;
+    left: 8px;
+    right: auto;
+    width: 248px;
+  }
+}
+/* A short window: the app fits the window, so only the content and the sidebar scroll (never the page as
+   well), and the sidebar tightens so more of the nav is in sight. */
+@media (max-height: 640px) {
+  .app {
+    min-height: 0;
+  }
+  .sidebar {
+    padding-block: 12px;
+    gap: 2px;
+  }
+  .nav {
+    padding-block: 6px;
+  }
 }
 
 .main {
@@ -169,6 +296,7 @@
 .title {
   font-size: 20px;
   font-weight: 600;
+  line-height: 28px;
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
@@ -186,24 +314,98 @@
   /* The page's actions (New task, New goal) keep their room: the filters give way, never the buttons. */
   flex-shrink: 0;
 }
-.topbar-l > .title {
+.topbar-l > .title,
+.topbar-head > .title {
   flex-shrink: 0;
 }
+/* A way back keeps its size. */
+.topbar-l > .btn {
+  flex-shrink: 0;
+}
+/* The page's title and the line that says what it is for, side by side on a wide bar. */
+.topbar-head {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  min-width: 0;
+}
+.topbar-filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
 /* A picker as wide as its longest name shrinks to an ellipsis; a row of filter buttons scrolls sideways. */
-.topbar-l > .select {
+:is(.topbar-l, .topbar-filters) > .select {
   min-width: 120px;
   max-width: 240px;
   flex-shrink: 1;
   text-overflow: ellipsis;
 }
-.topbar-l > .segs {
+:is(.topbar-l, .topbar-filters) > .segs {
   min-width: 0;
   flex-shrink: 1;
   overflow-x: auto;
   scrollbar-width: none;
 }
-.topbar-l > .segs > .seg {
+:is(.topbar-l, .topbar-filters) > .segs > .seg {
   flex-shrink: 0;
+}
+/* The scrolling track clips past its 3px padding, so its ring sits inside the segment. */
+:is(.topbar-l, .topbar-filters) > .segs > .seg:focus-visible {
+  outline-offset: -2px;
+}
+/* Under 1,280 wide the line that says what the page is for goes under the title, on up to two lines (the whole
+   of it on hover), instead of being cut to nothing. */
+@media (max-width: 1279px) {
+  .topbar:not(.long) {
+    height: auto;
+    min-height: 60px;
+    padding: 10px 24px;
+  }
+  .topbar:not(.long) .topbar-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .topbar:not(.long) .topbar-head > .title {
+    font-size: 18px;
+    line-height: 24px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .topbar:not(.long) .topbar-head > .subtitle {
+    font-size: 13px;
+    line-height: 18px;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    max-width: 60ch;
+  }
+}
+/* Under 960 wide the title shares the first row with the page's actions (its line wrapping under it), and the
+   filters take a row of their own the whole width of the bar, so every option stays in sight. */
+@media (max-width: 959px) {
+  .topbar:not(.long) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding: 10px 20px;
+  }
+  .topbar:not(.long) .topbar-l {
+    display: contents;
+  }
+  .topbar:not(.long) .topbar-head {
+    flex: 1 1 200px;
+  }
+  .topbar:not(.long) .topbar-filters {
+    flex: 1 1 100%;
+    order: 3;
+  }
+  .topbar:not(.long) .topbar-r {
+    align-self: flex-start;
+  }
 }
 /* A long title (a task's) takes the room the rest of the bar leaves, never less than a few words: cut short,
    whole on hover. Past that, the filters beside it scroll. */
@@ -220,7 +422,7 @@
   align-items: center;
   gap: 8px;
   padding: 7px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   font-weight: 600;
 }
@@ -230,6 +432,15 @@
 }
 .chip.warn:hover {
   filter: brightness(0.97);
+}
+/* The topbar's Needs you chip stands as tall as the page's actions beside it. */
+.topbar-r > .chip {
+  min-height: 36px;
+  padding: 0 12px;
+}
+/* A task's or a review's bar has compact 32px actions; the chip matches them. */
+.topbar.long .topbar-r > .chip {
+  min-height: 32px;
 }
 .dot {
   width: 8px;
@@ -252,13 +463,17 @@
 .dot.bad {
   background: var(--bad);
 }
+/* Three control heights: 36px by default (.btn, .select, .input, field controls, .segs), 32px compact (.btn.sm,
+   .segs.sm, .input.sm, .select.sm, .icon-btn) and 44px large (.btn.block). Controls take the 6px radius. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 8px 14px;
-  border-radius: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  line-height: 20px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   font-weight: 600;
   border: 1px solid transparent;
@@ -266,6 +481,8 @@
     filter 0.12s,
     background 0.12s;
   white-space: nowrap;
+  /* A download link styled as a button keeps the button's look, never the link underline. */
+  text-decoration: none;
 }
 .btn.primary {
   background: var(--btn);
@@ -273,13 +490,6 @@
 }
 .btn.primary:hover {
   filter: brightness(1.15);
-}
-.btn.accent {
-  background: var(--accent);
-  color: #fff;
-}
-:root[data-theme="dark"] .btn.accent {
-  color: #0f1f18;
 }
 .btn.ghost {
   background: var(--surface);
@@ -294,44 +504,134 @@
   border-color: var(--border);
   color: var(--bad);
 }
+.btn.danger:hover {
+  background: var(--surface-2);
+  border-color: var(--bad);
+}
 .btn.block {
   width: 100%;
+  min-height: 44px;
   padding: 11px;
   font-size: 14px;
 }
 .btn.sm {
-  padding: 6px 10px;
+  min-height: 32px;
+  padding: 0 10px;
   font-size: 12px;
+}
+/* An icon-only small button is square. */
+.btn.sm.icon {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+/* An upright rule in a row of actions: it sets a destructive one at the far end apart from the safe ones. */
+.vr {
+  flex-shrink: 0;
+  align-self: center;
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+}
+/* A bare icon action (close, more): 32px square, muted until hovered. */
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+}
+.icon-btn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
 }
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
 }
+/* The track hugs its segments, also in a column that would stretch it across a card. */
 .segs {
   display: flex;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 36px;
   align-items: center;
   gap: 4px;
   padding: 3px;
   border-radius: 8px;
   background: var(--border);
 }
+.segs.sm {
+  min-height: 32px;
+  padding: 2px;
+}
 :root[data-theme="dark"] .segs {
   background: var(--border-soft);
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .segs {
+    background: var(--border-soft);
+  }
+}
 .seg {
-  padding: 5px 12px;
-  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   color: var(--ink-2);
   border: 1px solid transparent;
   white-space: nowrap;
 }
+.segs.sm .seg {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
 .seg.active,
-.seg[data-state="on"] {
+.seg[data-state="on"],
+.seg[aria-pressed="true"] {
   background: var(--surface);
   border-color: var(--border);
   color: var(--ink);
   font-weight: 600;
+}
+/* A segment that is off lightens on hover. */
+.seg[data-state="off"]:hover,
+.seg[aria-pressed="false"]:not(:disabled):hover {
+  background: var(--surface-2);
+}
+.seg:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* A pair of icon segments (a toolbox tool: allow or never): the compact track, 28px square segments. */
+.segs.icon-pair {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.segs.icon-pair .seg {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  justify-content: center;
+  color: var(--muted);
+}
+.segs.icon-pair .seg[aria-pressed="true"] {
+  color: var(--ink);
+}
+/* A toolbox group's header: its title, count and chevron as one 32px button. */
+.group-toggle {
+  min-height: 32px;
+  padding: 6px 6px 6px 2px;
+  border-radius: var(--radius-control);
+}
+.group-toggle:hover {
+  background: var(--surface-2);
 }
 .select {
   font: inherit;
@@ -340,8 +640,9 @@
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 10px;
+  border-radius: var(--radius-control);
+  height: 36px;
+  padding: 0 10px;
 }
 
 .content {
@@ -352,12 +653,62 @@
 .scroll {
   overflow: auto;
 }
+/* A label inside a card or panel; a page section's heading is a .section-title. */
+/* A label inside a card or panel, or the label of a group within one list (the Reviews groups). */
 .eyebrow {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+/* Type roles. Page title .title 20/28; panel title .t-panel 17/24 (drawer, modal, teammate name); section
+   title .section-title 15/22 (a page section's h2, a card that is a section, a CTA card's title); item title
+   .item-title 14/20 (a card inside a section); description .desc and footnote .footnote 13/20 at a 72ch
+   measure; hint .hint 12/18; figure .t-figure, Plex Mono 24/32. */
+.section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+}
+.item-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ink);
+}
+.t-panel {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -0.01em;
+}
+.desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-2);
+  max-width: 72ch;
+}
+.footnote {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  max-width: 72ch;
+}
+.t-figure {
+  font-family: var(--mono);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 32px;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
 }
 
 .av {
@@ -440,12 +791,28 @@
   padding: 1px 6px;
   white-space: nowrap;
 }
+/* A state in words: neutral on or available, muted off or finished, green only Live and Running, amber needs
+   you, red blocked or failed, blue review or mention. An icon inside is 12px. */
 .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
   font-weight: 600;
   border-radius: 10px;
   padding: 3px 9px;
   white-space: nowrap;
+}
+.pill svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+/* The inset ring keeps the pill's size. */
+.pill.neutral {
+  color: var(--ink-2);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 .pill.ok {
   color: var(--accent-ink);
@@ -482,6 +849,15 @@
 .company > * {
   flex-shrink: 0;
 }
+@media (max-width: 959px) {
+  .company {
+    padding: 20px;
+  }
+}
+/* The Company page: four sections (Goals, Projects, Departments, Peter proposes), 32px apart. */
+.co-page {
+  gap: 32px;
+}
 .row {
   display: flex;
   align-items: center;
@@ -495,25 +871,35 @@
   background: var(--border);
   overflow: hidden;
 }
-.meter > div {
+/* The fill is neutral: green is only for an agent working; a budget's alert and overrun set their own. */
+.meter > * {
+  display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--ink-2);
 }
+/* As wide as its row, beside the words that say how much is used (the Costs budget card). */
+.meter.meter-lg {
+  width: auto;
+  min-width: 80px;
+  height: 8px;
+  border-radius: 4px;
+}
+/* Columns of 300px, or one as wide as the column when it is narrower (the Company page under 960 wide). */
 .depts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 16px;
 }
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
 }
 .dept {
   display: flex;
   flex-direction: column;
   padding: 18px;
-  gap: 14px;
+  gap: 12px;
 }
 .lead {
   display: flex;
@@ -524,6 +910,10 @@
   background: var(--ground);
   width: 100%;
   text-align: left;
+}
+/* The lead row on a department card opens the lead's page, and looks it on hover. */
+.dept > button.lead:hover {
+  background: var(--panel);
 }
 .member {
   display: flex;
@@ -558,29 +948,21 @@
 .status.info {
   color: var(--info-ink);
 }
+/* The same footer as a goal card's: a soft rule, 12px, the actions at the right. */
 .dept-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding-top: 10px;
+  gap: 8px 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-soft);
   font-size: 13px;
   margin-top: auto;
 }
-.add-dept {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 18px;
-  border: 1px dashed var(--faint);
-  border-radius: 10px;
-  color: var(--muted);
-  font-size: 13px;
-  width: fit-content;
-}
-.add-dept:hover {
-  color: var(--ink);
-  border-color: var(--muted);
+/* In a narrow card the actions drop under the counts and stay at the right. */
+.dept-foot > :last-child {
+  margin-left: auto;
 }
 .project-card {
   display: flex;
@@ -605,37 +987,99 @@
   gap: 16px;
   overflow: auto;
 }
+/* The event feed (Activity and the Company rail): one row each, the avatar and the sentence at the same x on
+   every row, an amber row marked by its "Needs you" label as well as its tint. A row that opens nothing is
+   plain text: no pointer, no hover; one that opens something of its own may end in an arrow. */
 .feed {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 2px;
 }
 .feed-item {
   display: flex;
   gap: 10px;
   width: 100%;
   text-align: left;
-  padding: 8px;
-  margin: -8px;
-  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
 }
 .feed-item:hover {
   background: var(--surface);
 }
 .feed-item.attention {
   background: var(--warn-soft);
-  border: 1px solid var(--warn-line);
-  padding: 12px;
-  margin: 0;
+  border-color: var(--warn-line);
+}
+.feed-item.static {
+  cursor: default;
+}
+.feed-item.static:hover {
+  background: transparent;
+}
+.feed-item.attention.static:hover {
+  background: var(--warn-soft);
 }
 .feed-item .txt {
   font-size: 13px;
   line-height: 1.45;
+  /* A long name (a secret's, a file's) wraps inside the row rather than pushing the rail sideways. */
+  overflow-wrap: anywhere;
+}
+.activity .feed-item .txt {
+  max-width: 64ch;
 }
 .feed-item .meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
   font-size: 12px;
   color: var(--muted);
-  margin-top: 3px;
+}
+.feed-item.attention .meta {
+  color: var(--warn-ink);
+}
+/* On the amber row the label sits on the surface, ringed in the row's own line. */
+.feed-item.attention .pill.warn {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+.feed-item .go {
+  margin-left: auto;
+  align-self: center;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.feed-item:hover .go,
+.feed-item:focus-visible .go {
+  color: var(--ink);
+}
+/* Working now: one live card of rows, the step on its own line in ink-2 and the figures in mono under it. */
+.live-list {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+}
+.live-row {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+}
+.live-row + .live-row {
+  border-top: 1px solid var(--border-soft);
+}
+.live-row:hover {
+  background: var(--surface-2);
+}
+.live-row .meta {
+  align-items: flex-start;
+  color: var(--ink-2);
+}
+/* The dot centres on the step's 18px line. */
+.live-row .dot {
+  margin-top: 5px;
 }
 
 /* Board */
@@ -655,7 +1099,7 @@
   gap: 10px;
   min-width: 0;
   min-height: 200px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 2px;
   transition: background 0.12s;
 }
@@ -676,11 +1120,32 @@
 }
 .col-empty {
   border: 1px dashed var(--border);
-  border-radius: 10px;
-  padding: 16px;
-  text-align: center;
+  border-radius: var(--radius-card);
+  padding: 10px 12px;
+  text-align: left;
   font-size: 12px;
-  color: var(--faint);
+  color: var(--muted);
+}
+/* Under 960 the board reads down, not across: each status is a full-width section, its header first and its
+   cards in a grid. Each column is still a drop target. */
+@media (max-width: 959px) {
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding: 16px 20px;
+    overflow-x: hidden;
+  }
+  .col {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px;
+    min-height: 0;
+  }
+  .col > .col-h,
+  .col > .col-empty,
+  .col > .cta-card {
+    grid-column: 1 / -1;
+  }
 }
 .tcard {
   display: flex;
@@ -691,11 +1156,15 @@
   text-align: left;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  cursor: grab;
+  border-radius: var(--radius-card);
+  /* Every card opens its task; an open one also drags to another column. */
+  cursor: pointer;
   transition:
     box-shadow 0.12s,
     transform 0.12s;
+}
+.tcard[draggable="true"]:active {
+  cursor: grabbing;
 }
 .tcard:hover {
   box-shadow: var(--shadow);
@@ -705,15 +1174,19 @@
   border: 2px solid var(--ink);
   padding: 11px;
 }
+/* A finished card stays readable and openable: a quieter ground, no lift. */
 .tcard.done {
   background: var(--surface-2);
   border-color: var(--border-soft);
-  opacity: 0.85;
-  cursor: default;
 }
 .tcard.done:hover {
+  border-color: var(--border);
   box-shadow: none;
   transform: none;
+}
+/* The open one keeps its ink edge, as an open card does. */
+.tcard.done.selected {
+  border-color: var(--ink);
 }
 .tcard.blocked {
   border-color: var(--bad);
@@ -723,6 +1196,7 @@
   font-size: 14px;
   font-weight: 600;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 .tcard.done .t {
   color: var(--ink-2);
@@ -764,9 +1238,37 @@
 .drawer-title {
   font-size: 17px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 24px;
   letter-spacing: -0.01em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+/* The task's properties under its title, each with a field label: side by side in the drawer, wrapping when
+   narrow. */
+.props {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px 10px;
+}
+.prop {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.prop > span {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+.prop > .select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+/* Close is a 32px target whose icon lines up with the header's edge. */
+.drawer-h .icon-btn {
+  margin: -8px -8px -8px 0;
 }
 .tabs {
   display: flex;
@@ -785,6 +1287,9 @@
   color: var(--ink);
   font-weight: 600;
   border-bottom-color: var(--ink);
+}
+.tab:not([data-state="active"]):hover {
+  color: var(--ink-2);
 }
 .thread {
   flex-grow: 1;
@@ -868,6 +1373,11 @@
   border-radius: 8px;
   background: var(--surface-2);
 }
+/* The input inside has no ring of its own, so the box shows the focus. */
+.composer-box:focus-within {
+  border-color: var(--info);
+  box-shadow: 0 0 0 1px var(--info);
+}
 .composer-box input {
   flex-grow: 1;
   font: inherit;
@@ -878,8 +1388,14 @@
   outline: none;
   min-width: 0;
 }
-.composer-box input::placeholder {
-  color: var(--faint);
+/* A placeholder reads at the muted step (4.5:1 or more on a surface); a typed value is ink. */
+.field input::placeholder,
+.field textarea::placeholder,
+.input::placeholder,
+.composer-box input::placeholder,
+.cthread .foot input::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 .send {
   width: 30px;
@@ -894,6 +1410,7 @@
 }
 .hint {
   font-size: 12px;
+  line-height: 18px;
   color: var(--muted);
 }
 .kv {
@@ -909,6 +1426,17 @@
 .kv dd {
   margin: 0;
 }
+/* A task's Details: the brief, the facts, then what takes it off the board, set apart under a rule. */
+.thread.details {
+  gap: 20px;
+}
+.danger-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
+}
 .blockbox {
   display: flex;
   flex-direction: column;
@@ -923,12 +1451,19 @@
 :root[data-theme="dark"] .blockbox {
   border-color: #6a3a35;
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .blockbox {
+    border-color: #6a3a35;
+  }
+}
 
 /* Team */
 .team {
   flex-grow: 1;
   display: flex;
   min-height: 0;
+  /* As narrow as .content: a long tool row never widens the page past Save. */
+  min-width: 0;
 }
 .roster {
   width: 320px;
@@ -961,31 +1496,154 @@
   background: var(--surface);
   border-color: var(--border);
 }
+/* A teammate's page: its sections in cards 16px apart, under a header that stays while the page scrolls, with
+   Save and whether there is anything to save. */
 .editor {
   flex-grow: 1;
-  padding: 28px;
+  padding: 0 28px 28px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 16px;
   overflow: auto;
   max-width: 860px;
+  container-type: inline-size;
+}
+.editor-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--ground);
+  padding: 16px 0 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+@container (max-width: 560px) {
+  .editor .grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* With nobody to show, the page's one next step: a CTA card at most 640px wide. */
+.empty.pane > .cta-card {
+  max-width: 640px;
+}
+.team > .empty.pane {
+  flex: 1 1 auto;
+}
+/* Side panels in a narrow window: the page keeps the width. Under 1,280 the Company rail, the roster and the
+   task drawer narrow. */
+@media (max-width: 1279px) {
+  .rail {
+    width: 300px;
+    padding: 20px;
+  }
+  .roster {
+    width: 260px;
+  }
+  .drawer {
+    width: 380px;
+  }
+  /* The narrower drawer keeps each of its tabs on one line. */
+  .drawer .tabs {
+    gap: 12px;
+  }
+  .drawer .tab {
+    white-space: nowrap;
+  }
+}
+/* Under 960 they stop sitting beside the page. The Company rail follows the page in one scroll (Working now
+   still before Happening now); the task drawer covers the board and Close is the way back; the roster becomes a
+   strip over the teammate's page. */
+@media (max-width: 959px) {
+  .content:has(> .rail) {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .content:has(> .rail) > .company {
+    overflow: visible;
+    flex: 0 0 auto;
+  }
+  .content > .rail {
+    width: auto;
+    flex: 0 0 auto;
+    overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    padding: 20px;
+  }
+  .content:has(> .drawer) {
+    position: relative;
+  }
+  .content > .drawer {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    width: auto;
+    border-left: 0;
+  }
+  .team {
+    flex-direction: column;
+  }
+  .team > .roster {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 20px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .roster > div {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .roster .eyebrow {
+    padding: 0 4px 0 0;
+    white-space: nowrap;
+  }
+  .rmate {
+    width: auto;
+    flex-shrink: 0;
+    padding: 6px 10px;
+  }
+  .rmate .truncate {
+    max-width: 140px;
+  }
+  .team > .editor {
+    max-width: none;
+    padding: 0 20px 20px;
+  }
 }
 .field {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
+/* The label reads above its hint: 13/600 ink-2 over a 12px muted hint. */
 .field label {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 18px;
-  color: var(--muted);
+  color: var(--ink-2);
+  overflow-wrap: break-word;
 }
 /* A hint under a control takes the control's width and wraps there; it never widens the field. */
 .field > .hint {
   display: block;
   width: 0;
   min-width: 100%;
+}
+/* Under a control too narrow to read a sentence under (a currency code), the hint takes at least 14em: the
+   field widens to it and the control keeps its own width. */
+.field.wide-hint > .hint {
+  min-width: max(100%, 14em);
 }
 /* A row of fields in a card: controls on one line, each hint hanging under its own control; a
    button or a pill in the row lines up with the controls, not with the hints. */
@@ -1001,9 +1659,87 @@
 .fields > :not(.field) {
   margin-top: 24px;
 }
+/* A small button sits centred on the controls beside it: an 18px label, the 6px field gap and 2px centre a
+   32px button on a 36px control. */
+.fields > .btn.sm {
+  margin-top: 26px;
+}
+/* Settings' tabs stay on one line at every width: in a narrow pane the row scrolls sideways under a fade at
+   its right edge, and the focus ring sits inside the tab, where the scrolling row cannot cut it off. */
 .settings-tabs {
   padding: 0 28px;
   flex-shrink: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.settings-tabs::-webkit-scrollbar {
+  display: none;
+}
+.settings-tabs > .tab {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.settings-tabs > .tab:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--radius-control);
+}
+@media (max-width: 959px) {
+  .settings-tabs {
+    padding: 0 20px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  }
+}
+/* Settings reads in one column of cards, 920px at most, 16px apart; under that it is the content's width. */
+.settings-page > * {
+  width: 100%;
+  max-width: 920px;
+}
+@media (max-width: 959px) {
+  .settings-page .cta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* A settings form (Add a price, Set a budget) packs short fields into narrow tracks: a name or a choice spans
+   two, a price or a currency takes one. */
+.settings-page .form-grid:not(.cols-2) {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  max-width: 720px;
+}
+/* A house style pack: what it is on the left, its level and switch on the right; under 960 the controls drop
+   under the words. */
+.pack-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+}
+@media (max-width: 959px) {
+  .pack-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* A single-value setting (a threshold) may put its label beside its field: the label and its hint on the
+   left, the number field on the right, one row each, a soft rule between rows. */
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px;
+  gap: 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-soft);
+}
+.setting-label {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+/* .input's `font: inherit` outranks .mono, so the number asks for the mono face again. */
+.setting-row > .input.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 .field input,
 .field textarea,
@@ -1013,25 +1749,49 @@
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 9px 11px;
+  border-radius: var(--radius-control);
   width: 100%;
+}
+/* A one-line control is 36px; a checkbox or a radio in a field keeps its own size. */
+.field input:where(:not([type="checkbox"], [type="radio"])),
+.field select {
+  height: 36px;
+  padding: 0 10px;
+}
+.field textarea,
+textarea.input {
+  height: auto;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+}
+/* `font: inherit` above outranks `.mono`, so a field marked mono asks for the mono face again. */
+.field input.mono,
+.field textarea.mono,
+.field select.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 .field textarea {
   min-height: 120px;
   line-height: 1.5;
   resize: vertical;
 }
+/* The one question a form asks (New goal): its label at the section-title size in ink, a roomier textarea;
+   the options under it keep the plain field look. Not .lead, which is a department card's lead row. */
+.field.lead-field > label {
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--ink);
+}
+.field.lead-field textarea {
+  font-size: 14px;
+  line-height: 1.5;
+  min-height: 120px;
+}
 .grid2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
-}
-.mcp {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
 }
 
 /* Departments matrix */
@@ -1053,45 +1813,68 @@
   color: var(--muted);
   font-weight: 600;
 }
+.matrix th:not(:first-child) {
+  min-width: 120px;
+}
 .matrix td.cell {
   text-align: center;
 }
+/* A seat: a full-width 36px cell. Empty is dashed with a dash in muted, member a solid outline in ink, lead the
+   ink fill (as in the prototype); green stays for an agent working. The margin undoes the .member card row's. */
 .cellbtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 68px;
-  padding: 4px 10px;
-  border-radius: 6px;
+  width: 100%;
+  min-width: 96px;
+  height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   font-weight: 600;
-  border: 1px dashed var(--border);
-  color: var(--faint);
+  border: 1px dashed var(--faint);
+  color: var(--muted);
 }
 .cellbtn:hover {
+  border-style: solid;
   border-color: var(--muted);
+  background: var(--surface-2);
   color: var(--ink);
 }
 .cellbtn.member {
   border-style: solid;
+  border-color: var(--border);
   background: var(--surface);
-  color: var(--ink-2);
+  color: var(--ink);
+}
+.cellbtn.member:hover {
+  border-color: var(--muted);
+  background: var(--surface-2);
 }
 .cellbtn.lead {
   border-style: solid;
-  background: var(--accent-soft);
-  border-color: var(--accent-soft);
-  color: var(--accent-ink);
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btn-ink);
+}
+.cellbtn.lead:hover {
+  filter: brightness(1.15);
 }
 
-/* Activity */
+/* Activity: the scroll box spans the content area (its scrollbar at the window's edge, the wheel working
+   anywhere); the feed keeps its 704px reading column, left-aligned. */
 .activity {
   flex-grow: 1;
+  min-width: 0;
   padding: 28px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-width: 760px;
+}
+.activity > * {
+  width: 100%;
+  max-width: 704px;
 }
 
 /* Modal + toast */
@@ -1120,9 +1903,41 @@
 }
 .modal h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
+  line-height: 24px;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+/* A modal whose main choice is a grid of cards. */
+.modal.wide {
+  width: 640px;
+}
+/* A modal's buttons stay in view: in a modal that scrolls, the footer sticks to its bottom edge. The -22px
+   cancels the modal's own padding. When everything fits, only the hairline above the buttons shows. */
+.modal-foot {
+  position: sticky;
+  bottom: -22px;
+  margin: 0 -22px -22px;
+  padding: 12px 22px 22px;
+  background: var(--surface);
+  border-top: 1px solid var(--border-soft);
+  z-index: 1;
+}
+/* In a short window a modal opens near the top, so its buttons stay put when its content changes height; its
+   height leaves room for that space and 20px under it. */
+@media (max-height: 640px) {
+  .overlay {
+    align-items: flex-start;
+    padding-top: min(12vh, 96px);
+  }
+  .overlay > .modal {
+    max-height: calc(100vh - min(12vh, 96px) - 20px);
+  }
+}
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .plan-item {
   display: flex;
@@ -1132,6 +1947,9 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 13px;
+}
+.plan-item .t {
+  flex-grow: 1;
 }
 .spin {
   width: 14px;
@@ -1161,11 +1979,14 @@
   position: fixed;
   right: 20px;
   bottom: 20px;
+  max-width: min(400px, calc(100vw - 40px));
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 8px;
   z-index: 60;
 }
+/* Each toast as wide as its words, about 55 characters a line at most. */
 .toast {
   background: var(--btn);
   color: var(--btn-ink);
@@ -1173,12 +1994,28 @@
   border-radius: 8px;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
   box-shadow: var(--shadow);
   animation: rise 0.18s ease-out;
 }
+/* Something went wrong: the soft red with dark red words and an alert sign, so it reads without the colour. */
 .toast.bad {
-  background: var(--bad);
-  color: #fff;
+  background: var(--bad-soft);
+  color: var(--bad-ink);
+  border: 1px solid var(--bad);
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.toast.bad::before {
+  content: "";
+  flex: 0 0 16px;
+  height: 16px;
+  margin-top: 1px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' x2='12' y1='8' y2='12'/%3E%3Cline x1='12' x2='12.01' y1='16' y2='16'/%3E%3C/svg%3E")
+    center / 16px no-repeat;
 }
 @keyframes rise {
   from {
@@ -1195,6 +2032,51 @@
   text-align: center;
   color: var(--muted);
   font-size: 13px;
+}
+/* An empty pane: centred, for loading messages and whole panes. */
+.empty.pane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  padding: 48px 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.content > .empty.pane,
+.company > .empty.pane {
+  flex: 1 1 auto;
+  align-self: stretch;
+}
+/* An empty section: a quiet box aligned with its section, which says what the place is for. A solid soft
+   border on surface-2, so a note you only read never looks like a dashed "add" card you can click. */
+.empty.section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 16px 20px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  text-align: left;
+}
+.empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ink);
+}
+.empty-body {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  max-width: 60ch;
+}
+.empty.section > .btn {
+  margin-top: 4px;
 }
 .login {
   min-height: 100vh;
@@ -1236,6 +2118,11 @@
   color: var(--ink);
   font-weight: 400;
 }
+/* The list sits in a Field, so its checkboxes undo the text-field width. */
+.checklist input {
+  width: auto;
+  flex: none;
+}
 
 /* Outputs and notes (from the prototype's review and approvals screens) */
 .outfile {
@@ -1255,13 +2142,16 @@
 .outfile.selected {
   background: var(--surface-2);
 }
+.outfile.selected {
+  border-color: var(--ink);
+}
 .note {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 14px;
-  border-radius: 10px;
-  background: var(--surface-2);
+  border-radius: var(--radius-card);
+  background: var(--surface);
   border: 1px solid var(--border);
   font-size: 13px;
   line-height: 1.5;
@@ -1286,11 +2176,29 @@ table.costs {
   border-collapse: collapse;
   font-size: 13px;
 }
+/* 8px between cells and 18px at the card's edges, as in the prototype. Inside a padded card the card's own
+   padding is the edge, so the outer cells line up with its title. */
 table.costs th,
 table.costs td {
-  padding: 9px 18px;
+  padding: 9px 8px;
   border-bottom: 1px solid var(--border-soft);
   vertical-align: middle;
+}
+table.costs th:first-child,
+table.costs td:first-child {
+  padding-left: 18px;
+}
+table.costs th:last-child,
+table.costs td:last-child {
+  padding-right: 18px;
+}
+.card:not(.p-0) table.costs th:first-child,
+.card:not(.p-0) table.costs td:first-child {
+  padding-left: 0;
+}
+.card:not(.p-0) table.costs th:last-child,
+.card:not(.p-0) table.costs td:last-child {
+  padding-right: 0;
 }
 table.costs th {
   text-align: left;
@@ -1298,11 +2206,37 @@ table.costs th {
   font-size: 12px;
   font-weight: 600;
 }
+table.costs th.text-right {
+  text-align: right;
+}
 table.costs tbody tr:last-child td {
   border-bottom: none;
 }
 table.costs tr.cursor-pointer:hover td {
   background: var(--surface-2, var(--border-soft));
+}
+/* A row that opens something names it with a link button: Tab reaches it, Enter opens the row, and the row's
+   hover darkens its underline. A long name wraps from the left like the text it replaced. */
+table.costs .link {
+  text-align: left;
+}
+table.costs tr.cursor-pointer:hover .link {
+  text-decoration-color: var(--ink);
+}
+/* In a table that scrolls sideways, the name and the money stay in view. The row hover above still colours
+   them. */
+table.costs .sticky-start {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+table.costs .sticky-end {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: inset 1px 0 0 var(--border-soft);
 }
 
 /* Office */
@@ -1311,7 +2245,7 @@ table.costs tr.cursor-pointer:hover td {
   padding: 22px 28px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
 }
 .office-stage {
@@ -1323,19 +2257,34 @@ table.costs tr.cursor-pointer:hover td {
   border-radius: 12px;
   overflow: hidden;
 }
+/* One column at every width: the live canvas, its editor, what is moving, what was said; the key comes after. */
 .office-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 14px;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
-@media (max-width: 1180px) {
-  .office-main {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .office-main .office-talk {
-    height: 320px;
-  }
+/* Handoffs in flight: the list a manager acts on, as a card under the canvas. */
+.office-handoffs {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+.office-handoffs .head {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+.office-empty {
+  margin: 0;
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 .office-stage.pixel {
   background: #2f3552;
@@ -1369,7 +2318,7 @@ table.costs tr.cursor-pointer:hover td {
   text-align: left;
   font-size: 12px;
   font-weight: 400;
-  line-height: 1.35;
+  line-height: 1.4;
   pointer-events: auto;
   cursor: pointer;
   visibility: hidden;
@@ -1441,11 +2390,13 @@ table.costs tr.cursor-pointer:hover td {
 }
 .office-bubble .who {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 5px;
-  font-size: 10.5px;
+  row-gap: 1px;
+  font-size: 11px;
   color: var(--muted);
-  white-space: nowrap;
+  white-space: normal;
 }
 .office-bubble .who b {
   display: inline-flex;
@@ -1463,14 +2414,15 @@ table.costs tr.cursor-pointer:hover td {
 }
 .office-bubble .who .what {
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--info-ink);
 }
 .office-bubble .who .when {
   margin-left: auto;
   padding-left: 8px;
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 .office-bubble .text {
   display: -webkit-box;
@@ -1512,13 +2464,13 @@ table.costs tr.cursor-pointer:hover td {
   color: var(--warn-ink);
 }
 
-/* The conversation list beside the office. */
+/* The conversation list under the office: a card of its own height, its lines held to a reading measure. */
 .office-talk {
   position: relative;
-  min-height: 0;
+  height: 360px;
   font-weight: 400;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--surface);
 }
 .office-talk .head {
@@ -1535,24 +2487,25 @@ table.costs tr.cursor-pointer:hover td {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   padding: 6px 10px 6px 6px;
 }
 .office-talk .line {
   display: flex;
   width: 100%;
+  max-width: 72ch;
   gap: 9px;
-  padding: 8px 8px 8px 6px;
-  border-left: 2px solid transparent;
+  padding: 10px 12px 10px 10px;
   border-radius: 8px;
   text-align: left;
 }
 .office-talk .line:hover {
   background: var(--surface-2);
 }
+/* A line over someone's head right now: a neutral fill and the speaker's stripe (blue stays for reviews). */
 .office-talk .line.speaking {
-  background: var(--info-soft);
-  border-left-color: var(--speaker);
+  background: var(--panel);
+  box-shadow: inset 3px 0 0 var(--speaker);
 }
 .office-talk .body {
   display: flex;
@@ -1567,13 +2520,17 @@ table.costs tr.cursor-pointer:hover td {
   gap: 5px;
   font-size: 12px;
 }
+.office-talk .who b {
+  font-size: 13px;
+  font-weight: 600;
+}
 .office-talk .who .to {
   color: var(--muted);
 }
 .office-talk .who .when {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -1585,8 +2542,8 @@ table.costs tr.cursor-pointer:hover td {
   color: var(--muted);
 }
 .office-talk .text {
-  font-size: 12.5px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
@@ -1594,20 +2551,21 @@ table.costs tr.cursor-pointer:hover td {
   color: var(--muted);
   font-style: italic;
 }
-.office-talk .empty {
-  padding: 14px 10px;
-  font-size: 13px;
-  color: var(--muted);
-}
+/* Edit layout: short readable hints, 24px colour targets, the images as a group, Reset on its own at the end. */
 .office-edit {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 16px;
+  padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   background: var(--surface);
-  font-size: 12px;
+  font-size: 13px;
+}
+.office-edit .hint {
+  max-width: 72ch;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .office-edit .rooms {
   display: flex;
@@ -1617,28 +2575,48 @@ table.costs tr.cursor-pointer:hover td {
 .office-edit .room-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 .office-edit .room-row .name {
+  font-size: 13px;
   font-weight: 600;
-  margin-right: 4px;
+  margin-right: 6px;
+}
+.office-edit .group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
 }
 .office-edit .images {
   display: grid;
-  grid-template-columns: max-content max-content max-content max-content;
+  grid-template-columns: minmax(150px, max-content) minmax(110px, max-content) max-content max-content;
   align-items: center;
-  gap: 4px 10px;
+  gap: 6px 12px;
 }
 .office-edit .image-row {
   display: contents;
 }
 .office-edit .image-row .name {
   font-weight: 600;
+  /* A department name with no spaces breaks inside its column rather than running under the size. */
+  overflow-wrap: anywhere;
+}
+.office-edit .image-row .mono {
+  font-size: 12px;
+  color: var(--muted);
+}
+.office-edit .foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
 }
 .swatch {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border);
 }
 .swatch.active {
@@ -1658,43 +2636,87 @@ table.costs tr.cursor-pointer:hover td {
   image-rendering: crisp-edges;
   cursor: pointer;
 }
-.legend {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--muted);
-}
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.sw {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  display: inline-block;
-}
-.ticker {
+/* How to read the office: a list of what the marks mean, then one paragraph, after the canvas and the lists. */
+.office-key {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.office-key .keys {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px 24px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.office-key li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.office-key .sw {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 3px;
+}
+.office-key .sw.screen {
+  border: 1px solid var(--muted);
+}
+.office-key .sw-line {
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+.office-key .about {
+  margin: 0;
+  max-width: 72ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.office-key .k {
+  font-weight: 600;
+}
+.office-key .k-task {
+  color: var(--accent-ink);
+}
+.office-key .k-mention {
+  color: var(--info-ink);
+}
+.office-key .k-approval {
+  color: var(--warn-ink);
+}
+.office-key .k-blocked {
+  color: var(--bad-ink);
+}
+.office-handoffs .ticker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
   font-size: 13px;
 }
-.tick {
+.office-handoffs .tick {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
   border-radius: 8px;
   background: var(--surface);
-  border: 1px solid var(--border-soft);
   text-align: left;
 }
-.tick:hover {
-  border-color: var(--accent);
+.office-handoffs .tick:hover {
+  border-color: var(--faint);
+  background: var(--surface-2);
 }
 .map {
   font-family: var(--sans);
@@ -1754,25 +2776,39 @@ table.costs tr.cursor-pointer:hover td {
   text-anchor: middle;
   dominant-baseline: central;
 }
-.map .nlabel {
-  font-size: 11px;
+/* Name and role under a node, drawn 1:1: 12px name, 11px role. */
+.map .node .nlabel {
+  font-size: 12px;
+  font-weight: 600;
   fill: var(--ink-2);
-  text-anchor: middle;
-  font-weight: 500;
+}
+.map .node .nrole {
+  font-size: 11px;
+  font-weight: 400;
+  fill: var(--muted);
 }
 .map .status-ring {
   fill: none;
   stroke-width: 3;
 }
 
-/* Approvals (M5): one card per proposed write, the exact action as JSON, decided cards fade. Matches docs/prototype.html. */
+/* Approvals (M5): one card per proposed write, the exact action as JSON. Waiting cards first; decided ones
+   under a Decided label, quieter and shorter, their outcome first. The scroll box spans the content area (its
+   scrollbar at the window's edge, the wheel working anywhere) and the reading column stays left at 844px. */
 .approvals {
   flex-grow: 1;
+  min-width: 0;
   padding: 28px;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 900px;
+}
+.approvals > * {
+  max-width: 844px;
+}
+/* Waiting and decided are two groups, 32px apart. */
+.approvals > .rgroup + .rgroup {
+  margin-top: 16px;
 }
 .approval {
   display: flex;
@@ -1780,39 +2816,68 @@ table.costs tr.cursor-pointer:hover td {
   gap: 14px;
   padding: 20px;
 }
+/* A decided card stays readable (no fade): the panel ground, a soft border, less padding. */
 .approval.decided {
-  opacity: 0.75;
+  background: var(--surface-2);
+  border-color: var(--border-soft);
+  padding: 16px 20px;
+  gap: 10px;
 }
+/* The sentence the decision rests on reads at reading size, in ink. A long URL or env var name in it wraps
+   inside the card rather than running past its border. */
 .approval .why {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+  max-width: 72ch;
+  overflow-wrap: anywhere;
 }
+/* What, why, the exact action, decide: the primary first, Reject at the far end (on its own line, right, when
+   the row wraps). */
 .approval .acts {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+/* A long payload scrolls in its box, so the decision stays near. */
+.approval .action-json {
+  max-height: 320px;
+}
+.approval.decided .action-json {
+  max-height: 160px;
 }
 .link {
   background: none;
   border: 0;
   padding: 0;
-  font: inherit;
+  font-family: inherit;
   color: var(--ink);
   font-weight: 600;
   cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
 }
 .link:hover {
-  text-decoration: underline;
+  text-decoration-color: var(--ink);
 }
 
 /* Reviews (M3): queue, files, diff with numbered lines, comment threads, checks. Matches docs/prototype.html. */
+/* The queue in groups by status (waiting first, history last), each labelled by an eyebrow and its count. */
 .rqueue {
   flex-grow: 1;
   padding: 28px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 32px;
   max-width: 960px;
+}
+.rgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .rcard {
   display: flex;
@@ -1826,6 +2891,11 @@ table.costs tr.cursor-pointer:hover td {
 }
 .rcard:hover {
   border-color: var(--faint);
+}
+/* The card that was clicked, while its review loads. */
+.rcard.loading {
+  opacity: 0.6;
+  cursor: progress;
 }
 .rcard .foot {
   display: flex;
@@ -1849,6 +2919,9 @@ table.costs tr.cursor-pointer:hover td {
   flex-direction: column;
   gap: 4px;
   overflow: auto;
+}
+.files-h {
+  padding: 0 8px 10px;
 }
 .file {
   display: flex;
@@ -1934,22 +3007,30 @@ table.costs tr.cursor-pointer:hover td {
   min-width: 0;
   position: relative;
 }
-.ln:hover .addc {
+.ln:hover .addc,
+.ln:focus-within .addc,
+.addc:focus-visible {
   opacity: 1;
 }
 .ln .n {
   width: 44px;
   text-align: right;
-  color: var(--faint);
+  color: var(--muted);
   padding-right: 10px;
   flex-shrink: 0;
   user-select: none;
 }
+/* A long line wraps inside its column; it never becomes a scroller of its own. The number stays on its first
+   visual line and the added or deleted tint fills the whole wrapped row. */
 .ln .c {
+  flex: 1 1 0;
+  min-width: 0;
   padding-left: 12px;
+  padding-right: 12px;
   color: var(--ink-2);
-  white-space: pre;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
 }
 .ln.add {
   background: var(--add-bg);
@@ -2010,54 +3091,55 @@ table.costs tr.cursor-pointer:hover td {
 .ln.split .side:hover .addc {
   opacity: 1;
 }
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.segb {
-  font: inherit;
-  font-size: 12px;
-  padding: 2px 10px;
-  background: var(--surface);
-  color: var(--muted);
-  border: 0;
-  cursor: pointer;
-}
-.segb.active {
-  background: var(--ground);
-  color: var(--ink);
-  font-weight: 600;
-}
+/* Comment +: shows on the row under the pointer or the keyboard, 22px on the first visual line, with a 28px hit
+   area around it. The hunk's own + stays in the row, half shown until hovered or focused. */
 .addc {
   position: absolute;
   left: 96px;
-  top: 2px;
-  width: 18px;
-  height: 18px;
+  top: 0;
+  width: 22px;
+  height: 22px;
   border-radius: 4px;
   background: var(--info);
   color: #fff;
   font-size: 14px;
-  line-height: 18px;
+  line-height: 22px;
   text-align: center;
   opacity: 0;
   transition: opacity 0.12s;
 }
+.addc::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
 .addc.static {
-  position: static;
+  position: relative;
+  left: auto;
   margin-left: auto;
+  opacity: 0.6;
+}
+.addc.static:hover,
+.addc.static:focus-visible {
+  opacity: 1;
 }
 .cthread {
   margin: 8px 20px 12px 108px;
   border: 1px solid var(--warn-line);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--warn-soft);
   display: flex;
   flex-direction: column;
   font-family: var(--sans);
   line-height: 1.5;
+}
+/* Split layout: a thread stays inside its own half, 12px in from each edge, instead of starting under
+   Unified's two number columns (108px) and running across both halves. */
+.cthread.split-old {
+  margin: 8px calc(50% + 12px) 12px 12px;
+}
+.cthread.split-new {
+  margin: 8px 12px 12px calc(50% + 12px);
 }
 .cthread.resolved {
   border-color: var(--border);
@@ -2079,17 +3161,18 @@ table.costs tr.cursor-pointer:hover td {
 .cthread.resolved .foot {
   border-top-color: var(--border);
 }
-.cthread .foot input {
-  flex-grow: 1;
-  font: inherit;
-  font-size: 13px;
-  color: var(--ink);
-  background: transparent;
-  border: 0;
-  outline: none;
+/* A thread with no comment yet is a neutral box; amber comes with the first comment. */
+.cthread.new {
+  border-color: var(--border);
+  background: var(--surface-2);
 }
-.cthread .foot input::placeholder {
-  color: var(--faint);
+.cthread.new .foot {
+  border-top: 0;
+}
+/* The composer is the shared compact field (.input.sm), taking the room the buttons leave. */
+.cthread .foot .input {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .rpanel {
   width: 340px;
@@ -2108,13 +3191,48 @@ table.costs tr.cursor-pointer:hover td {
   gap: 8px;
   font-size: 13px;
 }
+/* The decision stays in sight at the foot of the panel while the checks above it scroll. Its bottom margin takes
+   back the panel's 20px gap, so the note after it starts at its edge instead of sliding under it. */
+.rpanel .decide {
+  position: sticky;
+  bottom: -22px;
+  margin: 0 -22px -20px;
+  padding: 16px 22px 22px;
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+  z-index: 1;
+}
+/* A check's icon sits on its first line; one that needs you is an amber block of its own. */
 .check {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
+  line-height: 20px;
+}
+.check > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+/* A check's words wrap anywhere, so a long path stays inside the panel. In a criterion row the words are the
+   first span and the score keeps its own width. */
+.check > span:first-of-type {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .check.warn {
   color: var(--warn-ink);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-card);
+  padding: 8px 10px;
+}
+/* A criterion's score: the compact field at a figure's width. .input's full width and `font: inherit` outrank
+   utilities, so the width and the mono face are set here. */
+.check > .input.mono {
+  width: 72px;
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 .reviewer {
   display: flex;
@@ -2131,6 +3249,7 @@ table.costs tr.cursor-pointer:hover td {
     grid-template-columns: minmax(0, 1fr) 300px;
     grid-template-rows: auto minmax(0, 1fr);
   }
+  /* The files wrap as chips under their header, with the declared outputs on a line after them. */
   .review > .files {
     grid-area: 1 / 1;
     width: auto;
@@ -2138,6 +3257,26 @@ table.costs tr.cursor-pointer:hover td {
     padding: 12px;
     border-right: 0;
     border-bottom: 1px solid var(--border);
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .review > .files > .files-h {
+    width: 100%;
+    padding: 0 2px 4px;
+  }
+  .review > .files > .file {
+    width: auto;
+    max-width: 100%;
+  }
+  .review > .files > .outputs {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 4px;
+    padding-top: 8px;
   }
   .review > .diffwrap {
     grid-area: 2 / 1;
@@ -2146,6 +3285,11 @@ table.costs tr.cursor-pointer:hover td {
     grid-area: 1 / 2 / 3 / 3;
     width: auto;
     padding: 18px;
+  }
+  .rpanel .decide {
+    bottom: -18px;
+    margin: 0 -18px -20px;
+    padding: 16px 18px 18px;
   }
   .rpeople .name {
     position: absolute;
@@ -2159,8 +3303,8 @@ table.costs tr.cursor-pointer:hover td {
     display: none;
   }
 }
-/* Under 960 wide: one column, the decision under the diff, and the bar keeps the title and the buttons (the
-   people and the round are in the panel). */
+/* Under 960 wide: one column, the checks and the decision before the diff, and the bar keeps the title and the
+   buttons (the people and the round are in the panel). */
 @media (max-width: 959px) {
   .review {
     grid-template-columns: minmax(0, 1fr);
@@ -2175,8 +3319,14 @@ table.costs tr.cursor-pointer:hover td {
     overflow: visible;
   }
   .review > .rpanel {
+    order: -1;
     border-left: 0;
-    border-top: 1px solid var(--border);
+    border-top: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  /* The page scrolls here, not the panel, and it has no padding to reach past. */
+  .rpanel .decide {
+    bottom: 0;
   }
   .topbar.long .rpeople,
   .topbar.long .round {
@@ -2189,36 +3339,95 @@ table.costs tr.cursor-pointer:hover td {
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 7px 10px;
+  border-radius: var(--radius-control);
+  height: 36px;
+  padding: 0 10px;
   width: 100%;
 }
+/* The compact field, beside a .btn.sm. */
+.input.sm,
+.select.sm {
+  height: 32px;
+  padding: 0 8px;
+}
 .input:focus {
-  outline: 2px solid var(--info-soft);
-  border-color: var(--info);
+  outline: none;
+}
+.input:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+/* A disabled field looks it: the panel ground, muted text, and no typing cursor. */
+.field :is(input, select, textarea):disabled,
+.input:disabled,
+.select:disabled {
+  background: var(--panel);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 /* Goals and Peter's drafts (M4) */
 .goals {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
 }
+/* An empty state in a grid of cards spans every column. */
+:is(.depts, .cta-grid) > .empty {
+  grid-column: 1 / -1;
+}
+/* A goal reads in order: its title, where it stands, what it cost, then its actions in the footer. */
 .goal-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 12px;
+  padding: 16px 20px;
 }
+/* A goal whose result is open takes the whole row, so the brief reads at a reading width. */
+.goals > .goal-card.expanded {
+  grid-column: 1 / -1;
+}
+/* The status pill sits beside the title's first line. */
+.goal-head {
+  align-items: flex-start;
+}
+/* A title with a URL or another long unbroken word wraps inside the card; the status pill beside it stays in.
+   Two lines at most; the whole title is on hover. */
 .goal-title {
   font: inherit;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 20px;
   color: var(--ink);
   background: none;
   border: 0;
   padding: 0;
   text-align: left;
   cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.goal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+/* An opened file of a goal's result: body-sized text at a reading measure, scrolling past about 60% of the
+   window. */
+.goal-file {
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 14px 16px;
+  max-width: 80ch;
+  max-height: min(60vh, 560px);
+  white-space: pre-wrap;
 }
 .goal-title:hover {
   text-decoration: underline;
@@ -2243,9 +3452,12 @@ table.costs tr.cursor-pointer:hover td {
   border: 1px solid var(--border);
   background: var(--ground);
 }
+/* Three fields across a wide card, two in a 300px one, so each label stays on a line; the inputs share a line
+   either way. */
 .caps-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  align-items: end;
   gap: 8px;
 }
 .attention-note {
@@ -2271,6 +3483,11 @@ table.costs tr.cursor-pointer:hover td {
   gap: 10px;
   padding: 12px 14px;
 }
+/* A brief or a department name with a long unbroken word wraps inside the card, beside its pill. */
+.draft .row > .font-semibold {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .draft-dept {
   display: flex;
   flex-direction: column;
@@ -2278,6 +3495,10 @@ table.costs tr.cursor-pointer:hover td {
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+/* The write-policy pill drops under the department's name when the two do not fit on one line. */
+.draft-dept .row {
+  flex-wrap: wrap;
 }
 .finding {
   display: flex;
@@ -2292,4 +3513,762 @@ table.costs tr.cursor-pointer:hover td {
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
+}
+
+/* Forms: cells the fields fill, groups with a soft rule between them, one primary in the footer. The grids
+   fall to one column under about 520px of width. */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+  max-width: 760px;
+}
+.form-grid > .span-2 {
+  grid-column: span 2;
+}
+.form-grid > .span-all {
+  grid-column: 1 / -1;
+}
+/* Two fields a row across the whole card, wide enough to check a long name or a list of addresses; one
+   column under 960. */
+.form-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: none;
+}
+@media (max-width: 959px) {
+  .form-grid.cols-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
+}
+.form-subhead {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ink);
+}
+.form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
+}
+.form-foot.plain {
+  border-top: 0;
+  padding-top: 4px;
+}
+.form-result {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  max-width: 60ch;
+}
+.form-result svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.form-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--bad-soft);
+  color: var(--bad-ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.form-error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+/* A message quoting what was typed breaks anywhere rather than run out of its box. */
+.form-error > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Under a small control (a list of web domains): the words alone at 12px, on a line of their own. */
+.form-error.inline {
+  flex-basis: 100%;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  font-size: 12px;
+  line-height: 18px;
+}
+/* Pick-one choices are cards, never filled buttons. */
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 8px;
+}
+.choice-tile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 12px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.choice-tile:hover {
+  background: var(--surface-2);
+  border-color: var(--faint);
+}
+.choice-tile:is([aria-checked="true"], [aria-pressed="true"], [data-state="on"]) {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  color: var(--ink);
+  font-weight: 600;
+}
+/* Hire from template: every teammate at once, two columns in the wide modal and one in a phone-width window.
+   The 2px padding keeps the focus ring in view; the modal is the only scroll area. */
+.tpl-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  padding: 2px;
+}
+
+/* The CTA card: a screen's main next step, a whole card to click with an ink icon tile, a title, one muted
+   line and an arrow. A whole-card link or label reads as a card, never as underlined link text. */
+.cta-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 96px;
+  padding: 20px 24px;
+  text-align: left;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s,
+    background 0.12s;
+}
+.cta-card:not(:disabled):hover {
+  border-color: var(--muted);
+  box-shadow: var(--shadow);
+}
+.cta-card:not(:disabled):active {
+  box-shadow: none;
+  background: var(--surface-2);
+}
+.cta-card:disabled {
+  opacity: 0.6;
+  cursor: default;
+  box-shadow: none;
+}
+/* A card that is a link, or a label around a file input, shows the focus ring when it or its input has it. */
+.cta-card:focus-visible,
+.cta-card:has(:focus-visible) {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+/* A label card whose file is being read: dimmed, and no second pick until it is done. */
+.cta-card.busy {
+  opacity: 0.6;
+  cursor: default;
+  pointer-events: none;
+}
+.cta-icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--radius-card);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--btn);
+  color: var(--btn-ink);
+}
+.cta-icon svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2;
+}
+.cta-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.cta-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.cta-desc {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  max-width: 60ch;
+}
+.cta-go {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--muted);
+  transition:
+    color 0.12s,
+    transform 0.12s;
+}
+.cta-card:not(:disabled):hover .cta-go {
+  color: var(--ink);
+  transform: translateX(2px);
+}
+/* In a grid, a row card spans the row; a tile takes one track; a stack suits a narrow column. */
+:is(.goals, .depts, .cta-grid) > .cta-card.row {
+  grid-column: 1 / -1;
+}
+.cta-card.tile {
+  min-height: 88px;
+  padding: 16px 20px;
+  gap: 12px;
+  align-self: stretch;
+}
+.cta-card.tile .cta-icon {
+  width: 36px;
+  height: 36px;
+}
+.cta-card.stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+}
+.cta-card.stack .cta-icon {
+  width: 32px;
+  height: 32px;
+}
+.cta-card.stack .cta-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.cta-card.stack .cta-go {
+  display: none;
+}
+/* Quiet: a secondary add, a dashed card with a panel tile. */
+.cta-card.quiet {
+  background: transparent;
+  border: 1px dashed var(--faint);
+}
+.cta-card.quiet .cta-icon {
+  background: var(--panel);
+  color: var(--ink);
+}
+.cta-card.quiet:not(:disabled):hover {
+  border-style: solid;
+  border-color: var(--muted);
+  background: var(--surface);
+  box-shadow: none;
+}
+.cta-card.quiet.tile .cta-title {
+  font-size: 14px;
+  line-height: 20px;
+}
+.cta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 16px;
+}
+/* In a narrow column a row or tile card stacks its icon over its words. */
+.goals,
+.depts,
+.cta-grid {
+  container-type: inline-size;
+}
+@container (max-width: 420px) {
+  .cta-card.row,
+  .cta-card.tile {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px;
+  }
+  .cta-card .cta-go {
+    display: none;
+  }
+}
+
+/* Section and card headers: the title with its meta, the line that says what it is for, and the actions on
+   the right at 36px, which drop under the title and align left when the row is narrow. */
+.section-h,
+.card-h {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-height: 36px;
+}
+.section-h {
+  align-items: center;
+}
+/* A card's head with no actions is as tall as its title, so the card's body starts 12px under it. */
+.card-h:not(:has(> .section-actions)) {
+  min-height: 0;
+}
+.section-h-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.section-meta {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+}
+.section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Settings > Models: two sections 32px apart at a 920px reading width, the cards in each 12px apart. */
+.models-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  max-width: 920px;
+}
+.models-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+/* Its forms take the plain form grid (240px cells), not Settings' packed price grid; one column under 960. */
+.models-panel .form-grid:not(.cols-2) {
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  max-width: 760px;
+}
+@media (max-width: 959px) {
+  .models-panel .form-grid:not(.cols-2) {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 520px;
+  }
+  .models-panel .form-grid > .span-2 {
+    grid-column: 1 / -1;
+  }
+}
+/* A kind picker in an add form (Add a provider): the segmented control's keys and behaviour as a wrapping row
+   of small .choice-tile cards. A label never truncates; the row wraps instead. */
+:root .segs.choice-row {
+  flex-wrap: wrap;
+  background: none;
+  padding: 0;
+  gap: 8px;
+}
+.segs.choice-row > .choice-tile {
+  min-height: 36px;
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: 18px;
+}
+/* A key's name inside a field's label: mono, a step smaller, broken anywhere rather than widen the field. */
+.key-name {
+  font-size: 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.break-anywhere {
+  overflow-wrap: anywhere;
+}
+/* A provider card's head: who it is on the left, what can be done with it on the right; under 960 the actions
+   drop under the name. */
+.pcard-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 16px;
+}
+.pcard-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pcard-actions > .vr {
+  margin: 0 4px;
+}
+@media (max-width: 959px) {
+  .pcard-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Whether a provider works: a label column, wide enough for "Bedrock API key" on one line, and the line it
+   labels. */
+.kv.pcard-kv {
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: baseline;
+  line-height: 20px;
+}
+/* A framed panel inside a card: a change opened in place, a removal to confirm, a price being set. */
+.subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+/* A second step in it that saves on its own (a key's new value), under a soft rule; a small button lines up
+   with the control beside it, not with the hint under it. */
+.subpanel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+}
+.subpanel-row > .field {
+  flex: 1 1 260px;
+  max-width: 520px;
+}
+.subpanel-row > .btn.sm {
+  margin-top: 26px;
+}
+/* A provider's Add a model: the id, whose model, then the label with Add beside it, under a soft rule. The
+   controls line up at the top, so a hint under the id never lifts them; one column under 960. */
+.model-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+.model-add-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) auto minmax(140px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.model-add-row:not(:has(> :nth-child(3))) {
+  grid-template-columns: minmax(200px, 1fr) minmax(140px, 1fr);
+}
+@media (max-width: 959px) {
+  .model-add-row,
+  .model-add-row:not(:has(> :nth-child(3))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A button at work: the spinner takes the button's own text colour, never the agent-working green. */
+.btn .btn-spin {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  border: 2px solid transparent;
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+}
+/* Settings > Connections, Add a connection: the catalog takes a row of its own, its select as wide as its
+   longest entry and never wider than the card. */
+.fields > .catalog-field {
+  flex-basis: 100%;
+}
+.fields > .catalog-field select {
+  align-self: flex-start;
+  width: auto;
+  max-width: 100%;
+}
+/* Settings > Connections, Secrets: one row per name set, the name cut short (whole on hover) before the
+   buttons move; in a narrow card the buttons drop under the name. */
+.secret-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  container-type: inline-size;
+}
+.secret-list > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.secret-list > li:last-child {
+  border-bottom: 0;
+}
+.secret-list .name {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.secret-list .acts {
+  display: flex;
+  gap: 8px;
+}
+@container (max-width: 480px) {
+  .secret-list > li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .secret-list .acts {
+    grid-column: 2;
+  }
+}
+/* Its form: a long name gets the room, the value a password's. */
+.fields > .grow-name {
+  flex: 2 1 280px;
+  max-width: 440px;
+}
+.fields > .grow-value {
+  flex: 1 1 220px;
+  max-width: 320px;
+}
+/* Settings > Connections, one connection: its name (which opens its tools) and whether it is on, what it is,
+   then the facts (the credential, the last check), with its actions in a fixed corner at the top right. In a
+   narrow card the actions drop under the facts. A failed check keeps the red. */
+.conn {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  container-type: inline-size;
+}
+.conn-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  align-items: start;
+}
+.conn-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.conn-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* The name is the card's item title. */
+.conn-name > .link {
+  font-size: 14px;
+  line-height: 20px;
+}
+.conn-sum {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.conn-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  /* A check that failed may quote a long address: it wraps inside the column, like the summary above it. */
+  overflow-wrap: anywhere;
+}
+.conn-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+/* Remove, last, set apart from the everyday buttons by an upright rule. */
+.conn-acts > .vr {
+  margin: 0 2px;
+}
+@container (max-width: 640px) {
+  .conn-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .conn-acts {
+    justify-content: flex-start;
+    margin-top: 4px;
+  }
+}
+/* A name that opens something under it: the link's ink with a chevron, a soft ground on hover, no underline. */
+.link.disclose {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  margin: -2px -6px;
+  border-radius: var(--radius-control);
+  text-decoration: none;
+}
+.link.disclose:hover {
+  background: var(--surface-2);
+}
+.link.disclose svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.link.disclose.is-off {
+  color: var(--muted);
+}
+/* A connection's tools: one row each, the read or write flip and the switch, at 32px. A write is ink and
+   semibold with a hand (each call asks); the words say which. */
+.tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 8px;
+}
+.toolrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+.flip {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 8px;
+  font: 12px var(--mono);
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+}
+/* A long name is cut short (whole on hover); the read or write after it always shows. */
+.flip > .flip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flip > .flip-mode,
+.flip > svg {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.flip:not(:disabled):hover {
+  background: var(--surface-2);
+}
+.flip:disabled {
+  cursor: default;
+}
+.flip.gate {
+  color: var(--ink);
+  border-color: var(--muted);
+  font-weight: 600;
+}
+.flip.off {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.pow {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  color: var(--muted);
+}
+.pow:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+/* Tools only the server calls read-only: the one decision on the tab, a box with the reason, a row per tool
+   (amber: it waits on you) with its confirmation, and all at once under them. */
+.held {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
+.held-lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  max-width: 72ch;
+}
+.held-lead > .font-semibold {
+  color: var(--ink);
+}
+.held-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.held-list > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.desc-line {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool.gate {
+  color: var(--warn-ink);
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  font-size: 12px;
+  padding: 3px 8px;
+}
+
+/* Spacing roles on a 4px grid: 4 icon to label and title to its meta, 8 controls in a group and list rows,
+   12 header to content and blocks in a card, 16 between cards, 32 between page sections. Last in the file,
+   so a card's role padding wins over the padding its own component rule sets. */
+.page-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.card-pad {
+  padding: 16px 20px;
+}
+.card-pad-sm {
+  padding: 12px 16px;
 }

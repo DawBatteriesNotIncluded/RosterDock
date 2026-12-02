@@ -4,8 +4,8 @@
 // models it serves, and a form per kind to add one. A key pasted here goes write-only into the company's
 // secrets (PUT /secrets/:name) before the provider is saved with that name; it is the only value this page
 // ever takes, and it is never shown again.
-import { Trash2 } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
+import { Check, Info, Minus, Plus, Trash2 } from "lucide-react";
+import { Fragment, useEffect, useRef, useState, type Ref } from "react";
 import type {
   ModelFamily,
   ModelPriceInput,
@@ -42,7 +42,7 @@ import type {
   ModelProviders,
   PlannerInfo,
 } from "../api/types.ts";
-import { Button, Field, Pill, Segs, Tip } from "../components/ui.tsx";
+import { Button, CardHeader, Field, FormError, Pill, Segs, Tip } from "../components/ui.tsx";
 import { actorInfo, relativeTime, toMinor } from "../lib/format.ts";
 import { money } from "./CostsView.tsx";
 
@@ -402,31 +402,42 @@ function BoardModelsCard(p: {
     if (!p.initial) void ask(false);
   }, []);
   return (
-    <div className="card flex flex-col gap-2 px-[18px] py-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">This board&apos;s own models</span>
-        <Button size="sm" className="ml-auto" disabled={busy} onClick={() => void ask(true)}>
-          Check again
-        </Button>
-      </div>
-      <span className="text-[13px]">{boardLine(p.lent)}</span>
-      <span className="hint">
+    <div className="card card-pad flex flex-col gap-3">
+      <CardHeader
+        title="This board's own models"
+        actions={
+          <Button disabled={busy} onClick={() => void ask(true)}>
+            Check again
+          </Button>
+        }
+      >
+        {boardLine(p.lent)}
+      </CardHeader>
+      <p className="footnote">
         A teammate on the Claude Code CLI or the Codex CLI runs it on the board&apos;s workers, signed in by
         your operator. Peter plans on the board itself, with one of these signed in where it runs. Pick each
         brain on the teammate&apos;s page under Teammates, Peter&apos;s included.
-      </span>
+      </p>
       {options === null ? (
         <span className="hint">{error ?? "Asking the board what it has…"}</span>
       ) : (
-        <table className="text-[13px]" style={{ borderCollapse: "collapse" }}>
+        <table className="w-full text-[13px]" style={{ borderCollapse: "collapse" }}>
           <tbody>
             {options.map((o) => (
-              <tr key={o.kind} style={{ borderTop: "1px solid var(--border)" }}>
-                <td className="py-1 pr-3 font-semibold whitespace-nowrap">{o.label}</td>
-                <td className="py-1 pr-3 whitespace-nowrap">
-                  <Pill tone="muted">{o.available ? "works here" : "not available"}</Pill>
+              // Works here or not shows as ring, icon and word: no colour says it.
+              <tr key={o.kind} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                <td className="w-[1%] py-2 pr-4 font-semibold whitespace-nowrap">{o.label}</td>
+                <td className="w-[1%] py-2 pr-4 whitespace-nowrap">
+                  <Pill tone={o.available ? "neutral" : "muted"}>
+                    {o.available ? (
+                      <Check size={12} aria-hidden="true" />
+                    ) : (
+                      <Minus size={12} aria-hidden="true" />
+                    )}
+                    {o.available ? "works here" : "not available"}
+                  </Pill>
                 </td>
-                <td className="hint py-1">{o.detail}</td>
+                <td className="py-2 text-ink-2">{o.detail}</td>
               </tr>
             ))}
           </tbody>
@@ -467,6 +478,8 @@ function AddProviderForm(p: {
   providers: ModelProvider[];
   /** Null once saved; else why not, shown under the form, which stays as it was. */
   onSubmit(f: ProviderForm, taken: Parameters<typeof formProblem>[1]): Promise<string | null>;
+  /** The card, for the header's Add a provider to bring into view. */
+  rootRef?: Ref<HTMLDivElement>;
 }) {
   const canPaste = p.features.oauth;
   const shared = p.features.sharedEnvNames ?? [];
@@ -512,10 +525,12 @@ function AddProviderForm(p: {
     if (why === null) setForm({ ...blank, kind: f.kind });
   };
   return (
-    <div className="card flex flex-col gap-3 px-[18px] py-4">
-      <span className="font-semibold">Add a provider</span>
+    <div ref={p.rootRef} className="card card-pad flex scroll-mt-4 flex-col gap-4">
+      <CardHeader title="Add a provider" as="h3" />
       <Segs
         label="Kind"
+        className="choice-row"
+        itemClassName="choice-tile"
         value={f.kind}
         onChange={(k) => set({ kind: k, picked: "" })}
         options={PROVIDER_KINDS.filter((k) => p.offered.includes(k)).map((k) => ({
@@ -528,15 +543,11 @@ function AddProviderForm(p: {
           Turned off by your operator: {turnedOff.map((k) => PROVIDER_KIND_LABELS[k]).join(", ")}.
         </span>
       ) : null}
-      <span className="hint">{KIND_HINTS[f.kind]}</span>
-      <div className="flex flex-wrap gap-3">
+      <p className="desc">{KIND_HINTS[f.kind]}</p>
+      {/* The provider: what people call it and where it is reached. */}
+      <div className="form-grid">
         <Field label="Label" hint="What people read, such as Acme Azure (prod)">
-          <input
-            aria-label="Label"
-            value={f.label}
-            onChange={(e) => set({ label: e.target.value })}
-            style={{ width: 220 }}
-          />
+          <input aria-label="Label" value={f.label} onChange={(e) => set({ label: e.target.value })} />
         </Field>
         <Field label="Name" hint="Short, lowercase; teammates' settings use it">
           <input
@@ -546,11 +557,13 @@ function AddProviderForm(p: {
             // Once typed, the name is the person's, cleared or not, and kept as typed: the form says what will
             // not do, and a key pasted here keeps the case that gives it away.
             onChange={(e) => set({ name: e.target.value })}
-            style={{ width: 180 }}
           />
         </Field>
         {f.kind === "azure_openai" || f.kind === "openai_compatible" ? (
-          <Field label={f.kind === "azure_openai" ? "Resource address" : "Base URL"}>
+          <Field
+            label={f.kind === "azure_openai" ? "Resource address" : "Base URL"}
+            className="span-all max-w-[520px]"
+          >
             <input
               aria-label={f.kind === "azure_openai" ? "Resource address" : "Base URL"}
               className="mono"
@@ -559,7 +572,6 @@ function AddProviderForm(p: {
               placeholder={
                 f.kind === "azure_openai" ? "https://acme.openai.azure.com" : "https://llm.example.com/v1"
               }
-              style={{ width: 280 }}
             />
           </Field>
         ) : null}
@@ -571,45 +583,53 @@ function AddProviderForm(p: {
               value={f.region}
               onChange={(e) => set({ region: e.target.value })}
               placeholder="us-east-1"
-              style={{ width: 140 }}
             />
-          </Field>
-        ) : null}
-        {f.kind === "openai_compatible" && how !== "none" ? (
-          <Field label="Key goes in">
-            <select
-              aria-label="Key goes in"
-              value={f.authHeader}
-              onChange={(e) => set({ authHeader: e.target.value as CompatibleAuthHeader })}
-            >
-              {COMPATIBLE_AUTH_HEADERS.map((h) => (
-                <option key={h} value={h}>
-                  {h}
-                </option>
-              ))}
-            </select>
           </Field>
         ) : null}
       </div>
       {how ? (
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label={f.kind === "bedrock" ? "Bedrock API key" : "Key"}>
-            <select
-              aria-label="How the key is given"
-              value={how}
-              onChange={(e) => set({ how: e.target.value as CredentialChoice, picked: "", value: "" })}
-            >
-              {choices.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </Field>
+        // The key: how it is given, then the value, the secret or the name, on a row of its own.
+        <div className="form-group">
+          <div className="form-grid">
+            <Field label={f.kind === "bedrock" ? "Bedrock API key" : "Key"}>
+              <select
+                aria-label="How the key is given"
+                value={how}
+                onChange={(e) => set({ how: e.target.value as CredentialChoice, picked: "", value: "" })}
+              >
+                {choices.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {f.kind === "openai_compatible" && how !== "none" ? (
+              <Field label="Key goes in">
+                <select
+                  aria-label="Key goes in"
+                  value={f.authHeader}
+                  onChange={(e) => set({ authHeader: e.target.value as CompatibleAuthHeader })}
+                >
+                  {COMPATIBLE_AUTH_HEADERS.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : null}
+          </div>
           {how === "paste" ? (
+            // The key's name is set smaller and breaks anywhere, so a long one never moves the field.
             <Field
-              label={`Value for ${secretName}`}
+              label={
+                <>
+                  Value for <span className="mono key-name">{secretName}</span>
+                </>
+              }
               hint="Goes into this company's secrets under that name and is never shown again"
+              className="max-w-[520px]"
             >
               <input
                 aria-label={`Value for ${secretName}`}
@@ -619,12 +639,12 @@ function AddProviderForm(p: {
                 value={f.value}
                 onChange={(e) => set({ value: e.target.value })}
                 placeholder="paste the key"
-                style={{ width: 260 }}
               />
             </Field>
           ) : how === "saved" ? (
             <Field
               label="Secret"
+              className="max-w-[520px]"
               {...(canPaste ? { hint: "Set under Settings > Connections > Secrets" } : {})}
             >
               <select aria-label="Secret" value={f.picked} onChange={(e) => set({ picked: e.target.value })}>
@@ -637,7 +657,7 @@ function AddProviderForm(p: {
               </select>
             </Field>
           ) : how === "shared" ? (
-            <Field label="Shared name">
+            <Field label="Shared name" className="max-w-[520px]">
               <select
                 aria-label="Shared name"
                 value={f.picked}
@@ -652,9 +672,21 @@ function AddProviderForm(p: {
               </select>
             </Field>
           ) : null}
-          <Button variant="primary" disabled={problem !== null || busy} onClick={() => void save()}>
-            Add provider
-          </Button>
+          {!canPaste ? (
+            <span className="hint">
+              {choices.some((c) => c.value !== "none")
+                ? "This board keeps no company secrets, so a key cannot be pasted here: use a name your operator shares. "
+                : "This board keeps no company secrets, and its operator shares no key names: only a server that takes no key can be added here. "}
+              Ask your operator to turn on a secret store for companies, or to share a key&apos;s name with
+              them.
+            </span>
+          ) : null}
+          {p.secretsFailed && how === "paste" ? (
+            <span className="hint">
+              This company&apos;s secrets could not be read, so a key cannot be pasted now, nor a saved one
+              picked. Reload the page to read them again.
+            </span>
+          ) : null}
         </div>
       ) : (
         // No way to give this kind a key here: say so where the key would go, never a picker with nothing in it.
@@ -672,25 +704,20 @@ function AddProviderForm(p: {
           </span>
         </div>
       )}
-      {problem && problem !== "missing" ? <span className="hint">{problem}</span> : null}
-      {refusal ? (
-        <span className="text-[13px]" style={{ color: "var(--bad)" }}>
-          {refusal}
-        </span>
-      ) : null}
-      {!canPaste && how ? (
-        <span className="hint">
-          {choices.some((c) => c.value !== "none")
-            ? "This board keeps no company secrets, so a key cannot be pasted here: use a name your operator shares. "
-            : "This board keeps no company secrets, and its operator shares no key names: only a server that takes no key can be added here. "}
-          Ask your operator to turn on a secret store for companies, or to share a key&apos;s name with them.
-        </span>
-      ) : null}
-      {p.secretsFailed && how === "paste" ? (
-        <span className="hint">
-          This company&apos;s secrets could not be read, so a key cannot be pasted now, nor a saved one
-          picked. Reload the page to read them again.
-        </span>
+      {/* One place for Add provider whatever the key choice, and why it cannot be pressed yet, beside it. */}
+      {how ? (
+        <div className="form-foot">
+          <Button variant="primary" disabled={problem !== null || busy} onClick={() => void save()}>
+            Add provider
+          </Button>
+          {problem && problem !== "missing" ? (
+            <span className="form-result">
+              <Info size={14} aria-hidden="true" />
+              {problem}
+            </span>
+          ) : null}
+          {refusal ? <FormError>{refusal}</FormError> : null}
+        </div>
       ) : null}
     </div>
   );
@@ -726,15 +753,14 @@ function AddModelForm(p: {
     setLabel("");
   };
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-end gap-2">
+    <div className="model-add">
+      <div className="model-add-row">
         <Field label="Add a model id" hint={p.kind === "azure_openai" ? "Your deployment's name" : undefined}>
           <input
             aria-label={`Model id for ${p.of}`}
             className="mono"
             value={id}
             onChange={(e) => setId(e.target.value)}
-            style={{ width: 240 }}
           />
         </Field>
         {families.length > 1 ? (
@@ -752,22 +778,25 @@ function AddModelForm(p: {
             </select>
           </Field>
         ) : null}
-        <Field label="Label">
-          <input
-            aria-label={`Model label for ${p.of}`}
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            style={{ width: 160 }}
-          />
-        </Field>
-        <Button
-          size="sm"
-          aria-label={`Add the model to ${p.of}`}
-          disabled={!id.trim() || problem !== null || busy}
-          onClick={() => void add()}
-        >
-          Add
-        </Button>
+        {/* The label and Add stay together, so Add never ends up alone on a line. */}
+        <div className="flex items-end gap-2">
+          <Field label="Label" className="min-w-0 flex-1">
+            <input
+              aria-label={`Model label for ${p.of}`}
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+          </Field>
+          <Button
+            size="sm"
+            className="mb-0.5"
+            aria-label={`Add the model to ${p.of}`}
+            disabled={!id.trim() || problem !== null || busy}
+            onClick={() => void add()}
+          >
+            Add
+          </Button>
+        </div>
       </div>
       {(problem ?? refusal) ? (
         <span className="text-[13px]" style={problem ? {} : { color: "var(--bad)" }}>
@@ -848,24 +877,24 @@ function EditProvider(p: {
     if (why === null) setValue("");
   };
   return (
-    <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-2">
-      <div className="flex flex-wrap items-end gap-3">
+    // A framed panel under the card's head: the settings with their Save, then the key's value with its own.
+    <div className="subpanel">
+      <div className="form-grid items-end">
         <Field label="Label">
           <input
             aria-label={`Label of ${v.label}`}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
-            style={{ width: 220 }}
           />
         </Field>
         {v.kind === "azure_openai" || v.kind === "openai_compatible" ? (
-          <Field label={v.kind === "azure_openai" ? "Resource address" : "Base URL"}>
+          // Two cells, so an address reads whole.
+          <Field label={v.kind === "azure_openai" ? "Resource address" : "Base URL"} className="span-2">
             <input
               aria-label={`Address of ${v.label}`}
               className="mono"
               value={endpoint}
               onChange={(e) => setEndpoint(e.target.value)}
-              style={{ width: 280 }}
             />
           </Field>
         ) : null}
@@ -876,7 +905,6 @@ function EditProvider(p: {
               className="mono"
               value={region}
               onChange={(e) => setRegion(e.target.value)}
-              style={{ width: 140 }}
             />
           </Field>
         ) : null}
@@ -899,17 +927,25 @@ function EditProvider(p: {
             </select>
           </Field>
         ) : null}
-        <Button size="sm" variant="primary" disabled={busy || problem !== null} onClick={() => void save()}>
-          Save
-        </Button>
-        <Button size="sm" onClick={p.onClose}>
-          Cancel
-        </Button>
+        {/* One item, so Save and Cancel wrap together. */}
+        <div className="flex gap-2 pb-0.5">
+          <Button size="sm" variant="primary" disabled={busy || problem !== null} onClick={() => void save()}>
+            Save
+          </Button>
+          <Button size="sm" onClick={p.onClose}>
+            Cancel
+          </Button>
+        </div>
       </div>
       {keyName && p.canSetValue ? (
-        <div className="flex flex-wrap items-end gap-2">
+        // Setting the value saves at once, on its own, under a rule: it is not part of Save above.
+        <div className="subpanel-row">
           <Field
-            label={`New value for ${keyName}`}
+            label={
+              <>
+                New value for <span className="mono key-name">{keyName}</span>
+              </>
+            }
             hint="Replaces the value under that name, for everything that names it, and is never shown again"
           >
             <input
@@ -919,7 +955,6 @@ function EditProvider(p: {
               className="mono"
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              style={{ width: 260 }}
             />
           </Field>
           <Button size="sm" disabled={busy || !value.trim()} onClick={() => void setKey()}>
@@ -971,62 +1006,65 @@ function PriceEditor(p: {
     </Field>
   );
   return (
-    <div className="flex flex-wrap items-end gap-2">
-      {p.firstPrice ? (
-        <Field
-          label="Currency"
-          hint="The first price sets the company's one currency. Anthropic's list prices are in USD."
-        >
-          <input
-            aria-label="Currency"
-            className="mono"
-            value={currency}
-            maxLength={3}
-            onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-            style={{ width: 60 }}
-          />
-        </Field>
-      ) : null}
-      {field(`Input (${currency})`, input, setInput)}
-      {field(`Output (${currency})`, output, setOutput)}
-      {field("Cache read", cacheRead, setCacheRead)}
-      {field("Cache write", cacheWrite, setCacheWrite)}
-      <Button
-        size="sm"
-        disabled={
-          busy || !/^[A-Z]{3}$/.test(currency) || (toMinor(input) === null && toMinor(output) === null)
-        }
-        onClick={async () => {
-          setBusy(true);
-          setRefusal(
-            await p.onSave({
-              currency,
-              inputPerMillion: toMinor(input),
-              outputPerMillion: toMinor(output),
-              cacheReadPerMillion: toMinor(cacheRead),
-              cacheWritePerMillion: toMinor(cacheWrite),
-            }),
-          );
-          setBusy(false);
-        }}
-      >
-        Save price
-      </Button>
-      {p.onRemove ? (
+    <div className="flex flex-col gap-2">
+      <div className="fields">
+        {p.firstPrice ? (
+          <Field
+            label="Currency"
+            hint="The first price sets the company's one currency. Anthropic's list prices are in USD."
+            className="wide-hint"
+          >
+            <input
+              aria-label="Currency"
+              className="mono"
+              value={currency}
+              maxLength={3}
+              onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+              style={{ width: 60 }}
+            />
+          </Field>
+        ) : null}
+        {field(`Input (${currency})`, input, setInput)}
+        {field(`Output (${currency})`, output, setOutput)}
+        {field("Cache read", cacheRead, setCacheRead)}
+        {field("Cache write", cacheWrite, setCacheWrite)}
         <Button
           size="sm"
-          disabled={busy}
+          disabled={
+            busy || !/^[A-Z]{3}$/.test(currency) || (toMinor(input) === null && toMinor(output) === null)
+          }
           onClick={async () => {
             setBusy(true);
-            setRefusal(await p.onRemove!());
+            setRefusal(
+              await p.onSave({
+                currency,
+                inputPerMillion: toMinor(input),
+                outputPerMillion: toMinor(output),
+                cacheReadPerMillion: toMinor(cacheRead),
+                cacheWritePerMillion: toMinor(cacheWrite),
+              }),
+            );
             setBusy(false);
           }}
         >
-          Remove price
+          Save price
         </Button>
-      ) : null}
+        {p.onRemove ? (
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setRefusal(await p.onRemove!());
+              setBusy(false);
+            }}
+          >
+            Remove price
+          </Button>
+        ) : null}
+      </div>
       {refusal ? (
-        <span role="alert" className="basis-full text-[13px]" style={{ color: "var(--bad)" }}>
+        <span role="alert" className="text-[13px]" style={{ color: "var(--bad)" }}>
           {refusal}
         </span>
       ) : null}
@@ -1067,19 +1105,28 @@ function ProviderCard(p: {
   const [editing, setEditing] = useState(false);
   const act = async (fn: () => Promise<string | null>) => setError(await fn());
   return (
-    <div className="card flex flex-col gap-2 px-[18px] py-4" style={v.archivedAt ? { opacity: 0.7 } : {}}>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">{v.label}</span>
-        <span className="mono hint">{v.name}</span>
-        <Pill tone="muted">{PROVIDER_KIND_LABELS[v.kind]}</Pill>
-        {!v.offered ? <Pill tone="muted">Turned off by your operator</Pill> : null}
-        {v.archivedAt ? (
-          <Pill tone="muted">Archived</Pill>
-        ) : !v.enabled ? (
-          <Pill tone="muted">Switched off</Pill>
-        ) : null}
+    <div className="card card-pad flex flex-col gap-3" style={v.archivedAt ? { opacity: 0.7 } : {}}>
+      {/* Who the provider is on the left, what can be done with it on the right; under 960 the actions drop
+          under the name. Removing is set apart after a rule. */}
+      <div className="pcard-head">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <h3 className="item-title truncate" title={v.label}>
+              {v.label}
+            </h3>
+            {!v.offered ? <Pill tone="muted">Turned off by your operator</Pill> : null}
+            {v.archivedAt ? (
+              <Pill tone="muted">Archived</Pill>
+            ) : !v.enabled ? (
+              <Pill tone="muted">Switched off</Pill>
+            ) : null}
+          </div>
+          <span className="hint truncate">
+            <span className="mono">{v.name}</span> · {PROVIDER_KIND_LABELS[v.kind]}
+          </span>
+        </div>
         {p.canEdit ? (
-          <span className="ml-auto flex items-center gap-2">
+          <span className="pcard-actions">
             {!v.archivedAt ? (
               <Button size="sm" aria-label={`Change ${v.label}`} onClick={() => setEditing(!editing)}>
                 {editing ? "Close" : "Change"}
@@ -1101,8 +1148,15 @@ function ProviderCard(p: {
             >
               {v.archivedAt ? "Bring back" : "Archive"}
             </Button>
+            <span className="vr" aria-hidden="true" />
             <Tip text="Remove">
-              <Button size="sm" aria-label={`Remove ${v.label}`} onClick={() => setConfirming(true)}>
+              <Button
+                size="sm"
+                variant="danger"
+                className="icon"
+                aria-label={`Remove ${v.label}`}
+                onClick={() => setConfirming(true)}
+              >
                 <Trash2 size={14} />
               </Button>
             </Tip>
@@ -1110,18 +1164,20 @@ function ProviderCard(p: {
         ) : null}
       </div>
       {confirming ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="subpanel">
           <span className="text-[13px]">{removeLine(v)}</span>
-          <Button
-            size="sm"
-            variant="danger"
-            onClick={() => void act(p.onRemove).then(() => setConfirming(false))}
-          >
-            Remove for good
-          </Button>
-          <Button size="sm" onClick={() => setConfirming(false)}>
-            Keep it
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => void act(p.onRemove).then(() => setConfirming(false))}
+            >
+              Remove for good
+            </Button>
+            <Button size="sm" onClick={() => setConfirming(false)}>
+              Keep it
+            </Button>
+          </div>
         </div>
       ) : null}
       {error ? (
@@ -1129,25 +1185,6 @@ function ProviderCard(p: {
           {error}
         </span>
       ) : null}
-      <span className="hint">
-        <span className="mono">{whereLine(v)}</span>
-        {v.kind === "openai_compatible" && !keyName ? " · no key" : null}
-      </span>
-      {keyName ? (
-        <span className="hint">
-          {role === "bearerToken" ? "Bedrock API key" : "Key"}: <span className="mono">{keyName}</span> ·{" "}
-          <span style={missing ? { color: "var(--warn-ink)" } : {}}>{credentialLine(state, p.data)}</span>
-          {missing && p.canEdit && !v.archivedAt && !editing ? (
-            <>
-              {" "}
-              <Button size="sm" aria-label={`Set the key of ${v.label}`} onClick={() => setEditing(true)}>
-                Set it
-              </Button>
-            </>
-          ) : null}
-        </span>
-      ) : null}
-      <span className="hint">{checkLine(v)}</span>
       {editing ? (
         <EditProvider
           provider={v}
@@ -1159,21 +1196,64 @@ function ProviderCard(p: {
           onClose={() => setEditing(false)}
         />
       ) : null}
+      {/* Whether it works, line by line: where it is reached, its key, and the last check. */}
+      <dl className="kv pcard-kv">
+        <dt>Reached at</dt>
+        <dd>
+          <span className="mono">{whereLine(v)}</span>
+          {v.kind === "openai_compatible" && !keyName ? " · no key" : null}
+        </dd>
+        {keyName ? (
+          <>
+            <dt>{role === "bearerToken" ? "Bedrock API key" : "Key"}</dt>
+            <dd>
+              <span className="mono break-anywhere">{keyName}</span> ·{" "}
+              <span className="whitespace-nowrap" style={missing ? { color: "var(--warn-ink)" } : {}}>
+                {credentialLine(state, p.data)}
+              </span>
+              {missing && p.canEdit && !v.archivedAt && !editing ? (
+                <>
+                  {" "}
+                  <Button
+                    size="sm"
+                    className="ml-1"
+                    aria-label={`Set the key of ${v.label}`}
+                    onClick={() => setEditing(true)}
+                  >
+                    Set it
+                  </Button>
+                </>
+              ) : null}
+            </dd>
+          </>
+        ) : null}
+        <dt>Last check</dt>
+        <dd>{checkLine(v)}</dd>
+      </dl>
       {v.models.length ? (
-        <table className="text-[13px]" style={{ borderCollapse: "collapse" }}>
+        <table className="costs">
+          <thead>
+            <tr>
+              <th>Model id</th>
+              <th>Label</th>
+              <th>Whose model</th>
+              <th>Engine</th>
+              <th>Price</th>
+              <th aria-label="Actions" />
+            </tr>
+          </thead>
           <tbody>
             {v.models.map((m) => (
               <Fragment key={m.id}>
-                <tr style={{ borderTop: "1px solid var(--border)" }}>
-                  <td className="mono py-1 pr-3">{m.id}</td>
-                  <td className="py-1 pr-3">{m.label ?? ""}</td>
-                  <td className="hint py-1 pr-3">{familyName(m.family)}</td>
-                  <td className="hint py-1 pr-3">{engineLine(v.kind, m.family)}</td>
-                  <td className="hint py-1 pr-3">
-                    {modelPriceLine(v, m, p.prices)}
+                <tr>
+                  <td className="mono break-anywhere">{m.id}</td>
+                  <td>{m.label ?? ""}</td>
+                  <td className="text-ink-2">{familyName(m.family)}</td>
+                  <td className="text-ink-2">{engineLine(v.kind, m.family)}</td>
+                  <td>{modelPriceLine(v, m, p.prices)}</td>
+                  <td className="text-right whitespace-nowrap">
                     {p.canEdit && !v.archivedAt ? (
-                      <>
-                        {" "}
+                      <span className="inline-flex items-center gap-1">
                         <Button
                           size="sm"
                           aria-label={`Set the price of ${m.id} on ${v.label}`}
@@ -1181,50 +1261,50 @@ function ProviderCard(p: {
                         >
                           {pricing === m.id ? "Close" : "Set price"}
                         </Button>
-                      </>
-                    ) : null}
-                  </td>
-                  <td className="py-1 text-right">
-                    {p.canEdit && !v.archivedAt ? (
-                      <Tip text="Take it off the list">
-                        <Button
-                          size="sm"
-                          aria-label={`Take ${m.id} off the list of ${v.label}`}
-                          onClick={() =>
-                            void act(() =>
-                              p.onUpdate({ models: given(v.models.filter((x) => x.id !== m.id)) }),
-                            )
-                          }
-                        >
-                          <Trash2 size={14} />
-                        </Button>
-                      </Tip>
+                        <Tip text="Take it off the list">
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            className="icon"
+                            aria-label={`Take ${m.id} off the list of ${v.label}`}
+                            onClick={() =>
+                              void act(() =>
+                                p.onUpdate({ models: given(v.models.filter((x) => x.id !== m.id)) }),
+                              )
+                            }
+                          >
+                            <Trash2 size={14} />
+                          </Button>
+                        </Tip>
+                      </span>
                     ) : null}
                   </td>
                 </tr>
                 {pricing === m.id ? (
                   <tr>
-                    <td colSpan={6} className="pb-2">
-                      <PriceEditor
-                        model={m.id}
-                        currency={currency}
-                        firstPrice={!p.prices.length}
-                        initial={p.prices.find((x) => x.providerId === v.id && x.model === m.id)}
-                        onSave={async (price) => {
-                          const why = await p.onSavePrice({ ...price, model: m.id, providerId: v.id });
-                          if (why === null) setPricing(null);
-                          return why;
-                        }}
-                        {...(own(m.id)
-                          ? {
-                              onRemove: async () => {
-                                const why = await p.onDeletePrice(own(m.id)!.id);
-                                if (why === null) setPricing(null);
-                                return why;
-                              },
-                            }
-                          : {})}
-                      />
+                    <td colSpan={6}>
+                      <div className="subpanel">
+                        <PriceEditor
+                          model={m.id}
+                          currency={currency}
+                          firstPrice={!p.prices.length}
+                          initial={p.prices.find((x) => x.providerId === v.id && x.model === m.id)}
+                          onSave={async (price) => {
+                            const why = await p.onSavePrice({ ...price, model: m.id, providerId: v.id });
+                            if (why === null) setPricing(null);
+                            return why;
+                          }}
+                          {...(own(m.id)
+                            ? {
+                                onRemove: async () => {
+                                  const why = await p.onDeletePrice(own(m.id)!.id);
+                                  if (why === null) setPricing(null);
+                                  return why;
+                                },
+                              }
+                            : {})}
+                        />
+                      </div>
                     </td>
                   </tr>
                 ) : null}
@@ -1233,7 +1313,7 @@ function ProviderCard(p: {
           </tbody>
         </table>
       ) : (
-        <span className="hint">No models listed yet.</span>
+        <span className="text-[13px] text-ink-2">No models listed yet.</span>
       )}
       {p.canEdit && !v.archivedAt && (v.kind === "anthropic" || v.kind === "bedrock") ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -1255,7 +1335,7 @@ function ProviderCard(p: {
               {filled.line}
             </span>
           ) : (
-            <span className="hint">
+            <span className="desc">
               {filled?.line ??
                 (v.kind === "bedrock"
                   ? "Anthropic's list prices for the Claude models here, as estimates: AWS sets its own."
@@ -1352,64 +1432,83 @@ export function ModelsPanel(p: ModelsPanelProps) {
       }}
     />
   );
-  if (!info) return <div className="card px-[18px] py-4 hint">{error ?? "Loading providers…"}</div>;
+  // The header's Add a provider brings the form into view and puts the cursor in its first field.
+  const addRef = useRef<HTMLDivElement>(null);
+  const jumpToAdd = () => {
+    const form = addRef.current;
+    if (!form) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    form.querySelector<HTMLInputElement>('input[aria-label="Label"]')?.focus({ preventScroll: true });
+    form.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+  };
+  if (!info) return <div className="card card-pad hint">{error ?? "Loading providers…"}</div>;
   const live = info.providers.filter((v) => !v.archivedAt);
   const archived = info.providers.filter((v) => v.archivedAt);
+  const canAdd = p.canEdit && info.offered.kinds.length > 0;
   return (
-    <>
-      <BoardModelsCard
-        lent={info.offered.board}
-        load={p.loadBoardModels}
-        {...(p.initialBoardModels ? { initial: p.initialBoardModels } : {})}
-      />
-      <div className="card flex flex-col gap-2 px-[18px] py-4">
-        <span className="font-semibold">Your model providers</span>
-        <span className="hint">
-          Your own model accounts. Keys are kept by name in this company&apos;s secrets and never shown again.
-          Teammates do not think with them yet: every teammate and Peter still use this board&apos;s own
-          models.
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
+    // Two sections: the board's own models, then the company's providers with the way to add one.
+    <div className="models-panel">
+      <section className="models-section">
+        <BoardModelsCard
+          lent={info.offered.board}
+          load={p.loadBoardModels}
+          {...(p.initialBoardModels ? { initial: p.initialBoardModels } : {})}
+        />
+      </section>
+      <section className="models-section">
+        <div className="card card-pad flex flex-col gap-3">
+          <CardHeader
+            title="Your model providers"
+            actions={
+              canAdd ? (
+                <Button onClick={jumpToAdd}>
+                  <Plus size={14} aria-hidden="true" />
+                  Add a provider
+                </Button>
+              ) : null
+            }
+          >
+            Your own model accounts. Keys are kept by name in this company&apos;s secrets and never shown
+            again. Teammates do not think with them yet: every teammate and Peter still use this board&apos;s
+            own models.
+          </CardHeader>
           {info.offered.kinds.length ? (
-            info.offered.kinds.map((k) => (
-              <Pill key={k} tone="muted">
-                {PROVIDER_KIND_LABELS[k]}
-              </Pill>
-            ))
+            <p className="desc">{info.offered.kinds.map((k) => PROVIDER_KIND_LABELS[k]).join(" · ")}</p>
           ) : (
             <span className="hint">This board's operator offers no providers.</span>
           )}
+          {error ? (
+            <span className="text-[13px]" style={{ color: "var(--bad)" }}>
+              {error}
+            </span>
+          ) : null}
         </div>
-        {error ? (
-          <span className="text-[13px]" style={{ color: "var(--bad)" }}>
-            {error}
-          </span>
+        {live.map(card)}
+        {canAdd ? (
+          <AddProviderForm
+            rootRef={addRef}
+            offered={info.offered.kinds}
+            features={p.features}
+            secrets={secrets}
+            secretsFailed={secretsFailed && secrets === null}
+            providers={info.providers}
+            onSubmit={async (f, taken) => {
+              let sent = false;
+              const why = await change(async () => {
+                sent = (await submitForm(f, taken, p)) !== null;
+              });
+              if (f.how === "paste") setSecrets(await p.loadSecrets().catch(() => secrets));
+              return why ?? (sent ? null : "Nothing was sent: something above is still to fill in.");
+            }}
+          />
         ) : null}
-      </div>
-      {live.map(card)}
-      {p.canEdit && info.offered.kinds.length ? (
-        <AddProviderForm
-          offered={info.offered.kinds}
-          features={p.features}
-          secrets={secrets}
-          secretsFailed={secretsFailed && secrets === null}
-          providers={info.providers}
-          onSubmit={async (f, taken) => {
-            let sent = false;
-            const why = await change(async () => {
-              sent = (await submitForm(f, taken, p)) !== null;
-            });
-            if (f.how === "paste") setSecrets(await p.loadSecrets().catch(() => secrets));
-            return why ?? (sent ? null : "Nothing was sent: something above is still to fill in.");
-          }}
-        />
-      ) : null}
-      {archived.length ? (
-        <>
-          <span className="eyebrow px-1">Archived</span>
-          {archived.map(card)}
-        </>
-      ) : null}
-    </>
+        {archived.length ? (
+          <>
+            <span className="eyebrow px-1">Archived</span>
+            {archived.map(card)}
+          </>
+        ) : null}
+      </section>
+    </div>
   );
 }

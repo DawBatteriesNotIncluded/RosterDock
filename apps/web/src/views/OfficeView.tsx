@@ -106,6 +106,19 @@ function InteractionMap({
   edges: Edge[];
   meName: string;
 } & Pick<OfficeViewProps, "onOpenTask" | "onOpenTeammate" | "onGoApprovals">) {
+  // The map is drawn at the width it is shown, so its labels keep their size; 960 until it is measured.
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageW, setStageW] = useState(0);
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect;
+      if (box) setStageW(Math.round(box.width));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const depts: { id: string; name: string; policy: string; people: string[]; lead: string | null }[] =
     data.departments
       .filter((d) => scope === "all" || d.id === scope)
@@ -127,7 +140,8 @@ function InteractionMap({
   const external = [
     ...new Set(edges.flatMap((e) => [e.from, e.to]).filter((id) => id !== "you" && !inScope.has(id))),
   ];
-  const W = 960;
+  const W = Math.max(480, stageW || 960);
+  const ROW = 92;
   const cols = depts.length + (external.length ? 1 : 0);
   const colW = Math.floor((W - 40) / Math.max(1, cols));
   const nodes: Record<string, { x: number; y: number; dept: string | null; lead: boolean; ghost: boolean }> =
@@ -138,7 +152,7 @@ function InteractionMap({
     d.people.forEach((id, k) => {
       nodes[id] = {
         x: 20 + i * colW + colW / 2,
-        y: 130 + k * 64,
+        y: 130 + k * ROW,
         dept: d.name,
         lead: d.lead === id,
         ghost: false,
@@ -149,14 +163,14 @@ function InteractionMap({
     const home = data.departments.find((d) => d.members.some((m) => m.teammateId === id));
     nodes[id] = {
       x: 20 + depts.length * colW + colW / 2,
-      y: 130 + k * 64,
+      y: 130 + k * ROW,
       dept: home?.name ?? null,
       lead: false,
       ghost: true,
     };
     maxRows = Math.max(maxRows, k + 1);
   });
-  const H = 130 + maxRows * 64 + 10;
+  const H = 130 + maxRows * ROW + 10;
   nodes.you = { x: W / 2, y: 40, dept: null, lead: false, ghost: false };
   const ring = (id: string) => {
     const mate = data.teammates.find((m) => m.id === id);
@@ -198,7 +212,7 @@ function InteractionMap({
     </g>
   );
   return (
-    <div className="office-stage" style={{ aspectRatio: (W / H).toFixed(3), minHeight: 320 }}>
+    <div ref={stageRef} className="office-stage" style={{ aspectRatio: (W / H).toFixed(3), minHeight: 320 }}>
       <svg
         className="map"
         viewBox={`0 0 ${W} ${H}`}
@@ -248,24 +262,25 @@ function InteractionMap({
                 cx={n.x}
                 cy={n.y}
                 r={22}
-                stroke={id === "you" ? "var(--warn)" : ring(id)}
+                stroke={id === "you" ? (pendingApprovals(data) ? "var(--warn)" : "var(--border)") : ring(id)}
               />
               <circle
                 cx={n.x}
                 cy={n.y}
                 r={17}
-                fill={id === "you" ? "#1c1b19" : mate ? teammateColor(mate) : "#888"}
+                fill={id === "you" ? "var(--btn)" : mate ? teammateColor(mate) : "var(--faint)"}
                 stroke="var(--surface)"
               />
-              <text x={n.x} y={n.y} fill="#fff">
+              {/* `.map text` sets the fill, so your initial overrides it to read on the ink circle. */}
+              <text x={n.x} y={n.y} fill="#fff" style={id === "you" ? { fill: "var(--btn-ink)" } : undefined}>
                 {id === "you" ? meName.slice(0, 1).toUpperCase() : (mate?.name.slice(0, 1) ?? "?")}
               </text>
-              <text className="nlabel" x={n.x} y={n.y + 36}>
+              <text className="nlabel" x={n.x} y={n.y + 38}>
                 {id === "you"
                   ? `${meName} · ${pendingApprovals(data) ? `${pendingApprovals(data)} to approve` : "approvals"}`
                   : `${mate?.name ?? "?"}${n.lead ? " · lead" : ""}`}
               </text>
-              <text className="nlabel" x={n.x} y={n.y + 48} style={{ fill: "var(--muted)", fontSize: 10 }}>
+              <text className="nrole" x={n.x} y={n.y + 54}>
                 {id === "you" ? "" : n.ghost ? (n.dept ?? "Unassigned") : (mate?.role ?? "")}
               </text>
             </g>
@@ -384,17 +399,16 @@ export function OfficeView(p: OfficeViewProps) {
       ]}
     />
   );
-  const scopes = (
-    <Segs
-      label="Scope"
-      value={scope}
-      onChange={setScope}
-      options={[
-        { value: "all", label: "Whole company" },
-        ...p.data.departments.map((d) => ({ value: d.id, label: d.name })),
-      ]}
-    />
-  );
+  // The scope shows only when there is a choice, and shows the No department room while you are in it.
+  const scopeOptions = [
+    { value: "all", label: "Whole company" },
+    ...p.data.departments.map((d) => ({ value: d.id, label: d.name })),
+    ...(scope === "none" ? [{ value: "none", label: "No department" }] : []),
+  ];
+  const scopes =
+    scopeOptions.length > 1 ? (
+      <Segs label="Scope" value={scope} onChange={setScope} options={scopeOptions} />
+    ) : null;
   return (
     <>
       <Topbar
@@ -448,6 +462,117 @@ export function OfficeView(p: OfficeViewProps) {
                 onGoApprovals={p.onGoApprovals}
               />
             )}
+            {editing && mode === "pixel" ? (
+              <div className="office-edit">
+                <span className="hint">
+                  Drag a desk to another spot in its room; drag a room onto another to swap them. Rooms are
+                  departments and desks are teammates: only their places are yours to move. Peter keeps
+                  reception.
+                </span>
+                <div className="rooms">
+                  {officeLayout(p.data, scope, office).rooms.map((r) => (
+                    <div key={r.d.id} className="room-row">
+                      <span className="name">{r.d.name}</span>
+                      {ROOM_COLORS.map((c, i) => (
+                        <button
+                          key={c}
+                          type="button"
+                          className={cn("swatch", r.color === c && "active")}
+                          style={{ background: c }}
+                          aria-label={`${r.d.name}: colour ${i + 1}`}
+                          onClick={() => edit(recolorRoom(office, r.d.id, c))}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+                {putImage ? (
+                  <div className="group">
+                    <span className="hint">
+                      Images: a PNG per sprite mode (three frames side by side: standing, then two walking;
+                      the feet on the bottom edge) and a floor per room (tiled). What you leave out is drawn
+                      in code.
+                    </span>
+                    <div className="images">
+                      {SPRITE_MODES.map((m) => (
+                        <ImageRow
+                          key={m}
+                          label={`Sprite, ${m}`}
+                          name={`sprite.${m}`}
+                          image={pack[`sprite.${m}`]}
+                          onPut={putImage}
+                          onDelete={p.onDeleteImage}
+                        />
+                      ))}
+                      <ImageRow
+                        label="Floor, any room"
+                        name="room.default"
+                        image={pack["room.default"]}
+                        onPut={putImage}
+                        onDelete={p.onDeleteImage}
+                      />
+                      {officeLayout(p.data, scope, office).rooms.map((r) => (
+                        <ImageRow
+                          key={r.d.id}
+                          label={`Floor, ${r.d.name}`}
+                          name={`room.${r.d.id}`}
+                          image={pack[`room.${r.d.id}`]}
+                          onPut={putImage}
+                          onDelete={p.onDeleteImage}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                <div className="foot">
+                  <Button size="sm" disabled={!customised} onClick={() => edit({})}>
+                    Reset layout
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            <section className="office-handoffs" aria-label="Handoffs in flight">
+              <div className="head">
+                <span className="eyebrow">Handoffs in flight · {edges.length}</span>
+              </div>
+              {edges.length === 0 ? (
+                <p className="office-empty">Nothing moving between teammates right now.</p>
+              ) : (
+                <div className="ticker">
+                  {edges.map((e, i) => (
+                    <button
+                      key={i}
+                      className="tick"
+                      onClick={() =>
+                        e.taskId
+                          ? p.onOpenTask(e.taskId)
+                          : e.to === "you"
+                            ? p.onGoApprovals()
+                            : p.onOpenTeammate(e.to)
+                      }
+                    >
+                      <Avatar name={nameOf(e.from)} handle={handleOf(e.from)} you={e.from === "you"} />
+                      <span className="text-muted">→</span>
+                      <Avatar name={nameOf(e.to)} handle={handleOf(e.to)} you={e.to === "you"} />
+                      <span className="grow text-left">{e.label}</span>
+                      <Pill
+                        tone={
+                          e.kind === "task"
+                            ? "ok"
+                            : e.kind === "approval"
+                              ? "warn"
+                              : e.kind === "blocked"
+                                ? "bad"
+                                : "info"
+                        }
+                      >
+                        {e.kind}
+                      </Pill>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
             <Conversations
               lines={lines}
               speaking={mode === "pixel" ? speaking : []}
@@ -456,168 +581,65 @@ export function OfficeView(p: OfficeViewProps) {
               onOpenTeammate={p.onOpenTeammate}
             />
           </div>
-          {editing && mode === "pixel" ? (
-            <div className="office-edit">
-              <span className="hint">
-                Drag a desk to another spot in its room; drag a room onto another to swap them. Rooms are
-                departments and desks are teammates: only their places are yours to move. Peter keeps
-                reception.
-              </span>
-              <div className="rooms">
-                {officeLayout(p.data, scope, office).rooms.map((r) => (
-                  <div key={r.d.id} className="room-row">
-                    <span className="name">{r.d.name}</span>
-                    {ROOM_COLORS.map((c, i) => (
-                      <button
-                        key={c}
-                        type="button"
-                        className={cn("swatch", r.color === c && "active")}
-                        style={{ background: c }}
-                        aria-label={`${r.d.name}: colour ${i + 1}`}
-                        onClick={() => edit(recolorRoom(office, r.d.id, c))}
-                      />
-                    ))}
-                  </div>
-                ))}
-              </div>
-              {putImage ? (
-                <>
-                  <span className="hint">
-                    Images: a PNG per sprite mode (three frames side by side: standing, then two walking; the
-                    feet on the bottom edge) and a floor per room (tiled). What you leave out is drawn in
-                    code.
-                  </span>
-                  <div className="images">
-                    {SPRITE_MODES.map((m) => (
-                      <ImageRow
-                        key={m}
-                        label={`Sprite, ${m}`}
-                        name={`sprite.${m}`}
-                        image={pack[`sprite.${m}`]}
-                        onPut={putImage}
-                        onDelete={p.onDeleteImage}
-                      />
-                    ))}
-                    <ImageRow
-                      label="Floor, any room"
-                      name="room.default"
-                      image={pack["room.default"]}
-                      onPut={putImage}
-                      onDelete={p.onDeleteImage}
-                    />
-                    {officeLayout(p.data, scope, office).rooms.map((r) => (
-                      <ImageRow
-                        key={r.d.id}
-                        label={`Floor, ${r.d.name}`}
-                        name={`room.${r.d.id}`}
-                        image={pack[`room.${r.d.id}`]}
-                        onPut={putImage}
-                        onDelete={p.onDeleteImage}
-                      />
-                    ))}
-                  </div>
-                </>
-              ) : null}
-              <div>
-                <Button size="sm" disabled={!customised} onClick={() => edit({})}>
-                  Reset layout
-                </Button>
-              </div>
-            </div>
-          ) : null}
-          <div className="legend">
+          <section className="office-key" aria-labelledby="office-key-h">
+            <h2 id="office-key-h" className="eyebrow">
+              How to read the office
+            </h2>
             {mode === "pixel" ? (
               <>
-                <span>
-                  <span className="sw" style={{ background: "#1b2130" }} />
-                  code on the screen = building
-                </span>
-                <span>
-                  <span className="sw" style={{ background: "#eef2f7", border: "1px solid var(--border)" }} />
-                  a page on the screen = reading, answering or reviewing
-                </span>
-                <span>
-                  <span className="sw" style={{ background: "var(--bad)" }} />! = blocked, standing by the
-                  desk
-                </span>
-                <span>
-                  <span className="sw" style={{ background: "var(--warn)" }} />? = waiting on you: in front of
-                  your desk, then on the reception bench
-                </span>
-                <span>
+                <ul className="keys">
+                  <li>
+                    <span className="sw screen" style={{ background: "#1b2130" }} />
+                    code on the screen = building
+                  </li>
+                  <li>
+                    <span className="sw screen" style={{ background: "#eef2f7" }} />a page on the screen =
+                    reading, answering or reviewing
+                  </li>
+                  <li>
+                    <span className="sw" style={{ background: "var(--bad)" }} />! = blocked, standing by the
+                    desk
+                  </li>
+                  <li>
+                    <span className="sw" style={{ background: "var(--warn)" }} />? = waiting on you: in front
+                    of your desk, then on the reception bench
+                  </li>
+                </ul>
+                <p className="about">
                   Speech bubbles are what teammates wrote, as they write it (the last few replay while it is
                   quiet); nothing on means a break in the kitchen or the lounge. Envelopes are handoffs:{" "}
-                  <b style={{ color: "var(--accent)" }}>task</b>,{" "}
-                  <b style={{ color: "var(--info)" }}>mention</b>,{" "}
-                  <b style={{ color: "var(--warn)" }}>approval</b>,{" "}
-                  <b style={{ color: "var(--bad)" }}>blocked</b>. Click a room to zoom to that department, a
-                  teammate or a bubble to open the task, your desk for approvals.
-                </span>
+                  <b className="k k-task">task</b>, <b className="k k-mention">mention</b>,{" "}
+                  <b className="k k-approval">approval</b>, <b className="k k-blocked">blocked</b>. Click a
+                  room to zoom to that department, a teammate or a bubble to open the task, your desk for
+                  approvals.
+                </p>
               </>
             ) : (
               <>
-                <span>
-                  <span className="sw" style={{ background: "var(--accent)" }} />
-                  created a task for
-                </span>
-                <span>
-                  <span className="sw" style={{ background: "var(--info)" }} />
-                  mentioned or answering
-                </span>
-                <span>
-                  <span className="sw" style={{ background: "var(--warn)" }} />
-                  waiting on you
-                </span>
-                <span>
-                  <span className="sw" style={{ background: "var(--bad)" }} />
-                  blocked on
-                </span>
-                <span>
+                <ul className="keys">
+                  {(
+                    [
+                      ["task", "created a task for"],
+                      ["mention", "mentioned or answering"],
+                      ["approval", "waiting on you"],
+                      ["blocked", "blocked on"],
+                    ] as const
+                  ).map(([kind, words]) => (
+                    <li key={kind}>
+                      <svg className="map sw-line" width="24" height="10" aria-hidden="true">
+                        <path className={cn("edge", kind)} d="M2 5H22" />
+                      </svg>
+                      {words}
+                    </li>
+                  ))}
+                </ul>
+                <p className="about">
                   Ring colour is what they are doing right now. Faded nodes are teammates in other
                   departments.
-                </span>
+                </p>
               </>
             )}
-          </div>
-          <div className="flex flex-col gap-2">
-            <span className="eyebrow">Handoffs in flight · {edges.length}</span>
-            <div className="ticker">
-              {edges.map((e, i) => (
-                <button
-                  key={i}
-                  className="tick"
-                  onClick={() =>
-                    e.taskId
-                      ? p.onOpenTask(e.taskId)
-                      : e.to === "you"
-                        ? p.onGoApprovals()
-                        : p.onOpenTeammate(e.to)
-                  }
-                >
-                  <Avatar name={nameOf(e.from)} handle={handleOf(e.from)} you={e.from === "you"} />
-                  <span className="text-muted">→</span>
-                  <Avatar name={nameOf(e.to)} handle={handleOf(e.to)} you={e.to === "you"} />
-                  <span className="grow text-left">{e.label}</span>
-                  <Pill
-                    tone={
-                      e.kind === "task"
-                        ? "ok"
-                        : e.kind === "approval"
-                          ? "warn"
-                          : e.kind === "blocked"
-                            ? "bad"
-                            : "info"
-                    }
-                  >
-                    {e.kind}
-                  </Pill>
-                </button>
-              ))}
-              {edges.length === 0 ? (
-                <div className="text-[13px] text-muted">Nothing moving between teammates right now.</div>
-              ) : null}
-            </div>
-          </div>
+          </section>
         </div>
       </div>
     </>
@@ -709,10 +731,10 @@ function Conversations({
           );
         })}
         {lines.length === 0 ? (
-          <div className="empty">
+          <p className="office-empty">
             Nobody has said anything here yet. When teammates post on a task, ask each other, review or
             decide, their words show over their heads and here.
-          </div>
+          </p>
         ) : null}
       </div>
     </aside>

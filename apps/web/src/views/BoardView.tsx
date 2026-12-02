@@ -243,9 +243,20 @@ function Drawer({
   const [blockReason, setBlockReason] = useState("");
   const [cancelNote, setCancelNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // Until another task's thread arrives it is loading, not empty, and the last task's thread is not shown;
+  // a new message keeps what is shown.
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    setMessages([]);
+    setLoaded(false);
+  }, [t.id]);
   useEffect(() => {
     let alive = true;
-    void loadMessages(t.id).then((m) => alive && setMessages(m));
+    void loadMessages(t.id).then((m) => {
+      if (!alive) return;
+      setMessages(m);
+      setLoaded(true);
+    });
     return () => {
       alive = false;
     };
@@ -278,82 +289,106 @@ function Drawer({
   const assigneeValue = t.assignee ? `${t.assignee.kind}:${t.assignee.id}` : "";
   const cancellable =
     !!canCancel && !!onCancel && (t.status === "todo" || t.status === "doing" || t.status === "blocked");
+  const meta = `#${t.number} · ${project?.name ?? "project"}${dept ? ` · ${dept.name}` : ""}`;
+  // Details ends with what takes the task off the board: block it, cancel it, or reopen it.
+  const canBlock = t.status !== "blocked" && isOpenTask(t.status);
+  const canReopen = !!canCancel && !!onReopen && t.status === "cancelled";
   return (
     <aside className="drawer">
       <div className="drawer-h">
         <div className="row">
-          <span className="mono text-[12px] text-muted">
-            #{t.number} · {project?.name ?? "project"}
-            {dept ? ` · ${dept.name}` : ""}
+          <span className="mono min-w-0 truncate text-[12px] text-muted" title={meta}>
+            {meta}
           </span>
-          <button className="text-muted hover:text-ink" onClick={onClose} aria-label="Close">
-            <X size={16} />
-          </button>
+          <div className="flex items-center gap-2">
+            {/* The review is another screen, so the way there is a button, not a tab. */}
+            {data.reviews?.some((r) => r.taskId === t.id) ? (
+              <Button size="sm" onClick={() => onOpenReview(t.id)}>
+                Review ↗
+              </Button>
+            ) : null}
+            <button className="icon-btn" onClick={onClose} aria-label="Close">
+              <X size={16} />
+            </button>
+          </div>
         </div>
         <div className="drawer-title">{t.title}</div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="props">
           {/* A cancelled task says so here and is reopened from Details, not moved. Owners and admins
               cancel from here too: a task nobody will finish need not sit Blocked. */}
-          <select
-            className="select"
-            value={t.status}
-            disabled={t.status === "cancelled"}
-            onChange={(e) => {
-              const next = e.target.value as TaskStatus;
-              if (next === "cancelled") {
-                if (cancellable && window.confirm(`Cancel #${t.number}? ${CANCEL_HINT}`)) void onCancel(t.id);
-                return;
-              }
-              if (next === "done") return onRefuseDone(t.id);
-              void onMove(t.id, { status: next as MoveTaskInput["status"] });
-            }}
-          >
-            {t.status === "cancelled" ? <option value="cancelled">{STATUS_LABEL.cancelled}</option> : null}
-            {COLUMNS.map(([k, l]) => (
-              <option key={k} value={k}>
-                {l}
-              </option>
-            ))}
-            {cancellable ? <option value="cancelled">{STATUS_LABEL.cancelled}</option> : null}
-          </select>
-          <select
-            className="select"
-            value={assigneeValue}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (!v) return void onAssign(t.id, null);
-              const [kind, id] = v.split(":") as ["user" | "teammate", string];
-              void onAssign(t.id, { kind, id });
-            }}
-          >
-            <option value="">Unassigned</option>
-            <optgroup label="Teammates">
-              {data.teammates.map((m) => (
-                <option key={m.id} value={`teammate:${m.id}`}>
-                  {m.name} · {m.role}
+          <label className="prop">
+            <span>Status</span>
+            <select
+              className="select"
+              value={t.status}
+              disabled={t.status === "cancelled"}
+              onChange={(e) => {
+                const next = e.target.value as TaskStatus;
+                if (next === "cancelled") {
+                  if (cancellable && window.confirm(`Cancel #${t.number}? ${CANCEL_HINT}`))
+                    void onCancel(t.id);
+                  return;
+                }
+                if (next === "done") return onRefuseDone(t.id);
+                void onMove(t.id, { status: next as MoveTaskInput["status"] });
+              }}
+            >
+              {t.status === "cancelled" ? <option value="cancelled">{STATUS_LABEL.cancelled}</option> : null}
+              {COLUMNS.map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
                 </option>
               ))}
-            </optgroup>
-            <optgroup label="People">
-              {data.members.map((m) => (
-                <option key={m.userId} value={`user:${m.userId}`}>
-                  {m.name}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-          <select
-            className="select"
-            value={t.departmentId ?? ""}
-            onChange={(e) => void onSetDepartment(t.id, e.target.value || null)}
-          >
-            <option value="">No department</option>
-            {data.departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+              {cancellable ? <option value="cancelled">{STATUS_LABEL.cancelled}</option> : null}
+            </select>
+          </label>
+          <label className="prop">
+            <span>Assignee</span>
+            <select
+              className="select"
+              value={assigneeValue}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (!v) return void onAssign(t.id, null);
+                const [kind, id] = v.split(":") as ["user" | "teammate", string];
+                void onAssign(t.id, { kind, id });
+              }}
+            >
+              <option value="">Unassigned</option>
+              <optgroup label="Teammates">
+                {data.teammates.map((m) => (
+                  <option key={m.id} value={`teammate:${m.id}`}>
+                    {m.name} · {m.role}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="People">
+                {data.members.map((m) => (
+                  <option key={m.userId} value={`user:${m.userId}`}>
+                    {m.name}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+          {/* With no departments there is nothing to pick, unless the task still names one. */}
+          {data.departments.length > 0 || t.departmentId ? (
+            <label className="prop">
+              <span>Department</span>
+              <select
+                className="select"
+                value={t.departmentId ?? ""}
+                onChange={(e) => void onSetDepartment(t.id, e.target.value || null)}
+              >
+                <option value="">No department</option>
+                {data.departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
         </div>
         {t.status === "blocked" && t.blocker ? (
           <div className="blockbox">
@@ -389,21 +424,11 @@ function Drawer({
           </div>
         ) : null}
       </div>
-      <Tabs
-        className="contents"
-        value={tab}
-        onValueChange={(v) => {
-          if (v === "review") onOpenReview(t.id);
-          else setTab(v as DrawerTab);
-        }}
-      >
+      <Tabs className="contents" value={tab} onValueChange={(v) => setTab(v as DrawerTab)}>
         <TabsList>
           <TabsTrigger value="conv">Conversation{messages.length ? ` · ${messages.length}` : ""}</TabsTrigger>
           <TabsTrigger value="run">Run{t.activeRunId ? " · live" : ""}</TabsTrigger>
           <TabsTrigger value="outputs">Outputs</TabsTrigger>
-          {data.reviews?.some((r) => r.taskId === t.id) ? (
-            <TabsTrigger value="review">Review ↗</TabsTrigger>
-          ) : null}
           <TabsTrigger value="details">Details</TabsTrigger>
         </TabsList>
         <TabsContent value={tab}>
@@ -454,7 +479,9 @@ function Drawer({
                     </div>
                   );
                 })}
-                {messages.length === 0 ? (
+                {!loaded ? (
+                  <span className="hint">Loading…</span>
+                ) : messages.length === 0 ? (
                   <div className="hint">
                     No messages yet. Write to the assignee, or @mention a teammate to route it to them.
                   </div>
@@ -484,7 +511,16 @@ function Drawer({
               </form>
             </>
           ) : (
-            <div className="thread">
+            <div className="thread details">
+              {/* What the task is comes first; the facts the header already shows follow. */}
+              {t.description ? (
+                <section className="flex flex-col gap-2">
+                  <span className="eyebrow">Brief</span>
+                  <p className="m-0 max-w-[68ch] text-[14px] leading-[1.55] whitespace-pre-wrap">
+                    {t.description}
+                  </p>
+                </section>
+              ) : null}
               <dl className="kv">
                 <dt>Created by</dt>
                 <dd>{creator?.name ?? "someone"}</dd>
@@ -501,67 +537,68 @@ function Drawer({
                 <dt>Depends on</dt>
                 <dd>{deps.length ? deps.map((d) => `#${d.number} ${d.title}`).join(", ") : "Nothing"}</dd>
               </dl>
-              {t.description ? (
-                <p className="text-[13px] leading-relaxed whitespace-pre-wrap">{t.description}</p>
-              ) : null}
-              {t.status !== "blocked" && isOpenTask(t.status) ? (
-                <div className="flex flex-col gap-2">
-                  <span className="eyebrow">Block this task</span>
-                  <input
-                    className="select"
-                    value={blockReason}
-                    onChange={(e) => setBlockReason(e.target.value)}
-                    placeholder="What is it waiting on?"
-                  />
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={() =>
-                      // A person's own reason, not a teammate's question. With none, the board says who.
-                      void onMove(t.id, {
-                        status: "blocked",
-                        ...(blockReason.trim()
-                          ? {
-                              blocker: {
-                                code: "unknown",
-                                what: blockReason.trim(),
-                                why: "A person marked it blocked; no run stopped it.",
-                              },
-                            }
-                          : {}),
-                      })
-                    }
-                  >
-                    Mark blocked
-                  </Button>
-                </div>
-              ) : null}
-              {cancellable && onCancel ? (
-                <div className="flex flex-col gap-2">
-                  <span className="eyebrow">Cancel this task</span>
-                  <input
-                    className="select"
-                    value={cancelNote}
-                    onChange={(e) => setCancelNote(e.target.value)}
-                    placeholder="Why it will not be done (optional)"
-                  />
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={() => void onCancel(t.id, cancelNote.trim() || undefined)}
-                  >
-                    Cancel task
-                  </Button>
-                  <span className="hint">{CANCEL_HINT}</span>
-                </div>
-              ) : null}
-              {canCancel && onReopen && t.status === "cancelled" ? (
-                <div className="flex flex-col gap-2">
-                  <span className="eyebrow">Cancelled</span>
-                  <span className="hint">Nobody works on it. Reopen it to put it back in To do.</span>
-                  <Button size="sm" onClick={() => void onReopen(t.id)}>
-                    Reopen
-                  </Button>
+              {canBlock || (cancellable && onCancel) || canReopen ? (
+                <div className="danger-zone">
+                  {canBlock ? (
+                    <div className="flex flex-col gap-2">
+                      <span className="eyebrow">Block this task</span>
+                      <input
+                        className="select"
+                        value={blockReason}
+                        onChange={(e) => setBlockReason(e.target.value)}
+                        placeholder="What is it waiting on?"
+                      />
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() =>
+                          // A person's own reason, not a teammate's question. With none, the board says who.
+                          void onMove(t.id, {
+                            status: "blocked",
+                            ...(blockReason.trim()
+                              ? {
+                                  blocker: {
+                                    code: "unknown",
+                                    what: blockReason.trim(),
+                                    why: "A person marked it blocked; no run stopped it.",
+                                  },
+                                }
+                              : {}),
+                          })
+                        }
+                      >
+                        Mark blocked
+                      </Button>
+                    </div>
+                  ) : null}
+                  {cancellable && onCancel ? (
+                    <div className="flex flex-col gap-2">
+                      <span className="eyebrow">Cancel this task</span>
+                      <input
+                        className="select"
+                        value={cancelNote}
+                        onChange={(e) => setCancelNote(e.target.value)}
+                        placeholder="Why it will not be done (optional)"
+                      />
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => void onCancel(t.id, cancelNote.trim() || undefined)}
+                      >
+                        Cancel task
+                      </Button>
+                      <span className="hint">{CANCEL_HINT}</span>
+                    </div>
+                  ) : null}
+                  {canReopen && onReopen ? (
+                    <div className="flex flex-col gap-2">
+                      <span className="eyebrow">Cancelled</span>
+                      <span className="hint">Nobody works on it. Reopen it to put it back in To do.</span>
+                      <Button size="sm" onClick={() => void onReopen(t.id)}>
+                        Reopen
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -612,7 +649,8 @@ export function BoardView(p: BoardViewProps) {
                 </option>
               ))}
             </select>
-            {/* A button per department reads well for a few; past three names they no longer fit the bar. */}
+            {/* A button per department reads well for a few; past three names they no longer fit the bar. With
+                none there is nothing to filter, so there is no control. */}
             {data.departments.length > 3 ? (
               <select
                 className="select"
@@ -627,7 +665,7 @@ export function BoardView(p: BoardViewProps) {
                   </option>
                 ))}
               </select>
-            ) : (
+            ) : data.departments.length > 0 ? (
               <Segs
                 label="Department"
                 value={p.departmentId}
@@ -637,7 +675,7 @@ export function BoardView(p: BoardViewProps) {
                   ...data.departments.map((d) => ({ value: d.id, label: d.name })),
                 ]}
               />
-            )}
+            ) : null}
           </>
         }
         right={
@@ -663,7 +701,8 @@ export function BoardView(p: BoardViewProps) {
                 onDragLeave={() => setOver(null)}
                 onDrop={drop(k)}
               >
-                <div className={cn("col-h", k === "blocked" && "blocked")}>
+                {/* Red only when something is stuck. */}
+                <div className={cn("col-h", k === "blocked" && list.length > 0 && "blocked")}>
                   <span>{l}</span>
                   <span className="mono font-normal">{list.length}</span>
                 </div>
