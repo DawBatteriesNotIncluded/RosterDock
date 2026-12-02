@@ -506,6 +506,52 @@ describe("goals in a company Peter designed (recorded responses)", () => {
     return seeded;
   }
 
+  // Live run, 2026-12-02: "Order 5 kg of L-theanine" was planned as a draft order in a document, the goal
+  // closed as Done, and no approval was ever asked. Peter had been told a department's write policy as one
+  // bare word ("drafts") and nothing about what its teammates can reach.
+  it("tells the model what a write policy means and what each teammate can reach, so a live write is planned as one", async () => {
+    const seeded = await seedCompany(modelBoard, "g-live3@example.com");
+    const { api, base } = seeded;
+    await api.post(`${base}/connections`, { name: "web", kind: "web" });
+    await api.post(`${base}/connections`, {
+      name: "hubspot",
+      catalogId: "hubspot",
+      url: "https://mcp.hubspot.test/mcp",
+      authEnvName: "HUBSPOT_MCP_TOKEN",
+    });
+    anthropic.queue.push("org-proposal-live.json");
+    const draft = (await api.post(`${base}/drafts/org`, { brief: "A nootropics maker." })).body;
+    expect((await api.post(`${base}/drafts/${draft.id}/accept`, {})).status).toBe(200);
+    anthropic.queue.push("refusal.json");
+    await api.post(`${base}/goals`, { text: "Add our three warmest leads to HubSpot." });
+    const system = anthropic.requests.at(-1)!.body.system!;
+    // Each teammate with what it can reach, in the words of what happens when it uses it.
+    expect(system).toMatch(
+      /- @ricky2 \(Ricky 2\), [^\n]*, in Ingredient Research; can reach: web \(reads\)\n/,
+    );
+    expect(system).toMatch(
+      /- @paige \(Paige\), [^\n]*, in Business Development; can reach: web \(reads\), hubspot \(reads, and proposes writes for a person to approve\)\n/,
+    );
+    // Each department's write policy, said, not named.
+    expect(system).toContain(
+      "- Ingredient Research (read only: nothing its teammates produce is applied to a live system)",
+    );
+    expect(system).toContain(
+      "- Business Development (drafts: its teammates make drafts freely; a write to a live system is proposed with a tool, waits for a person to approve it, and is then carried out)",
+    );
+    // And what to do with a goal that asks for something done in a live system.
+    expect(system).toContain("plan a task whose brief says to propose that write with the tool");
+    expect(system).toContain("Do not swap it for a draft in a document unless the owner asked for a draft");
+    // Switched off, a connection is nothing a teammate can reach.
+    const hubspot = (await api.get(`${base}/connections`)).body.find((c: any) => c.name === "hubspot");
+    await api.patch(`${base}/connections/${hubspot.id}`, { enabled: false });
+    anthropic.queue.push("refusal.json");
+    await api.post(`${base}/goals`, { text: "And a fourth lead." });
+    expect(anthropic.requests.at(-1)!.body.system).toMatch(
+      /- @paige \(Paige\), [^\n]*, in Business Development; can reach: web \(reads\)\n/,
+    );
+  });
+
   it("plans a goal across the departments, and tells the model who reviews and gets no task", async () => {
     const { api, base } = await designedCompany("g-live1@example.com");
     anthropic.queue.push("plan-live.json");

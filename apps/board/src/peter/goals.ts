@@ -229,8 +229,9 @@ export async function buildRoster(db: Queryable, companyId: string, manager: Man
     role: string;
     load: number;
     department_ids: string[] | null;
+    toolbox: { connection?: unknown; mode?: unknown }[] | null;
   }>(
-    `SELECT t.id, t.name, t.handle, t.role,
+    `SELECT t.id, t.name, t.handle, t.role, t.toolbox,
        (SELECT count(*)::int FROM tasks k WHERE k.assignee_kind = 'teammate' AND k.assignee_id = t.id AND k.status NOT IN ('done', 'cancelled')) AS load,
        (SELECT array_agg(dm.department_id) FROM department_members dm WHERE dm.teammate_id = t.id) AS department_ids
      FROM teammates t WHERE t.company_id = $1 ORDER BY t.created_at`,
@@ -240,6 +241,14 @@ export async function buildRoster(db: Queryable, companyId: string, manager: Man
     "SELECT id, name, write_policy FROM departments WHERE company_id = $1 ORDER BY created_at",
     [companyId],
   );
+  // What each can reach is what its toolbox grants of the connections that are switched on.
+  const on = new Set(
+    (
+      await db.query<{ name: string }>("SELECT name FROM connections WHERE company_id = $1 AND enabled", [
+        companyId,
+      ])
+    ).rows.map((c) => c.name),
+  );
   return {
     teammates: mates.rows.map((m) => ({
       id: m.id,
@@ -248,6 +257,11 @@ export async function buildRoster(db: Queryable, companyId: string, manager: Man
       role: m.role,
       load: m.load,
       departmentIds: m.department_ids ?? [],
+      tools: (m.toolbox ?? []).flatMap((g) =>
+        typeof g.connection === "string" && on.has(g.connection) && (g.mode === "read" || g.mode === "ask")
+          ? [{ connection: g.connection, mode: g.mode }]
+          : [],
+      ),
     })),
     departments: depts.rows.map((d) => ({ id: d.id, name: d.name, writePolicy: d.write_policy })),
     managerId: manager.id,
