@@ -16,6 +16,7 @@ overrides:
   "body-parser@>=2.0.0 <2.4.0": ^2.4.0
   "qs@>=6.7.0 <6.16.1": ^6.16.1
   "ip-address@<10.7.4": ^10.7.4
+  "cross-spawn@>=7.0.0 <7.1.0": ^7.1.0
 
 catalog:
   # runtime
