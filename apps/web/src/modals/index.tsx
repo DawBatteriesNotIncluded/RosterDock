@@ -1,4 +1,5 @@
-// Create flows: company, project, department, task, hire teammate, a goal for Peter, a brief for Peter.
+// Create flows: project, department, task, hire teammate, a goal for Peter, a brief for Peter. A company
+// is made by its set-up (setup/SetupPage.tsx).
 import type {
   CreateDepartmentInput,
   CreateGoalInput,
@@ -70,30 +71,6 @@ function useSubmit<T>(fn: (v: T) => Promise<void>) {
       }
     },
   };
-}
-
-export function CreateCompanyModal({
-  onClose,
-  onCreate,
-}: {
-  onClose(): void;
-  onCreate(input: { name: string }): Promise<void>;
-}) {
-  const [name, setName] = useState("");
-  const { busy, submit } = useSubmit(onCreate);
-  return (
-    <Modal title="Create a company" onClose={onClose}>
-      <form className="flex flex-col gap-3" onSubmit={submit({ name: name.trim() })}>
-        <Field
-          label="Name"
-          hint="It starts with Peter. Import a company file in Settings, Templates, or describe the company you need with Design from a brief, and Peter drafts its departments."
-        >
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme Studio" autoFocus />
-        </Field>
-        <Footer onClose={onClose} submitLabel="Create company" busy={busy} disabled={!name.trim()} />
-      </form>
-    </Modal>
-  );
 }
 
 export function CreateProjectModal({

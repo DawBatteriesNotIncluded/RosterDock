@@ -151,7 +151,7 @@ describe("department leads", () => {
   });
 
   it("a lead's model plans from the department's members only: an outsider in the plan is refused", async () => {
-    const { owner, companyId, archy, cody, ricky, eng } = await company("dl-roster@example.com");
+    const { owner, companyId, eng } = await company("dl-roster@example.com");
     const seen: string[] = [];
     // A model that answers with whoever the test names, and records the roster it was shown.
     const naming = (handles: string[]): PeterModel => ({
@@ -205,8 +205,11 @@ describe("department leads", () => {
       departmentId: eng.id,
     });
     const refused = await planGoal(deps(naming(["finn"])), outside.id);
-    expect(refused.planner).toMatch(
-      /^heuristic \(the model's plan was refused: task 1 names @finn, who is not on the roster/,
+    // A plan that names someone outside the department is refused on both tries: the goal waits for a person,
+    // and nobody inside or outside is given its work.
+    expect(refused.status).toBe("needs_you");
+    expect(refused.attention).toMatch(
+      /^I could not make a plan the board accepts \(task 1 names @finn, who is not on the roster/,
     );
     const assignees = (
       await board.db.query(
@@ -214,7 +217,6 @@ describe("department leads", () => {
         [outside.id],
       )
     ).rows.map((r) => r.assignee_id);
-    expect(assignees.every((a) => [ricky.id, cody.id].includes(a))).toBe(true);
-    expect(assignees).not.toContain(archy.id);
+    expect(assignees).toEqual([]);
   });
 });

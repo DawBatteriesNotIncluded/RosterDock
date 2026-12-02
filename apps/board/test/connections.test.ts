@@ -209,9 +209,15 @@ describe("connections", () => {
     expect(agreed.body.lastCheck.tools).toEqual({ seen: 5, missing: [], extra: [] });
     mcp.failWith = 503;
     const down = await api.post(`${base}/connections/${created.body.id}/check`, {});
+    // Discover says the same thing Check records, as an answer a person can read, and keeps the tools it had.
+    const silent = await api.post(`${base}/connections/${created.body.id}/discover`, {});
     mcp.failWith = null;
     expect(down.body.lastCheck.ok).toBe(false);
     expect(down.body.lastCheck.error).not.toContain("fixture-token");
+    expect(silent.status).toBe(502);
+    expect(silent.body.error).toBe(`hubspot did not answer: ${down.body.lastCheck.error}`);
+    expect(silent.body.error).not.toContain("fixture-token");
+    expect((await api.get(`${base}/connections/${created.body.id}`)).body.tools).toHaveLength(5);
     expect((await api.get(`${base}/connections/${created.body.id}`)).body.lastCheck.ok).toBe(false);
     const checkedEvents = (await api.get(`${base}/events?limit=30`)).body.filter(
       (e: { type: string }) => e.type === "connection.checked",

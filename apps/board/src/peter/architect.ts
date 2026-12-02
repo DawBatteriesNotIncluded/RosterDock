@@ -4,14 +4,25 @@
 // draft; a person accepts it and the org is created. He can also audit the
 // company as it stands: idle teammates, departments without a reviewer or a
 // lead, unseated teammates, sandboxes wider than the department's policy.
-// Proposals are always drafts; toolboxes are names Peter recommends, and
-// nobody is granted a tool here (M5 binds toolboxes).
+// Proposals are always drafts. A department's toolbox names the connections
+// its teammates need; the person who accepts the draft grants each teammate
+// the ones the company has, at the department's cap, and the rest to nobody
+// (docs/m7.md, Setting up a new company). Peter grants nothing by himself.
 
 import { z } from "zod";
-import { DEFAULT_MODEL, handleFor, WRITE_POLICIES, type ActorRef } from "@rosterdock/shared";
+import {
+  DEFAULT_MODEL,
+  departmentCap,
+  handleFor,
+  WRITE_POLICIES,
+  type ActorRef,
+  type ToolboxEntry,
+  type ToolMode,
+} from "@rosterdock/shared";
 import { recordPlanningUsage } from "../budgets/usage.js";
 import type { Queryable } from "../db/pool.js";
 import { HttpError, notFound } from "../http-error.js";
+import { catalogEntry } from "../mcp/catalog.js";
 import { mutate } from "../mutate.js";
 import { codexMisfit } from "../teammates/codex.js";
 import type { PeterDeps } from "./goals.js";
@@ -26,9 +37,9 @@ export const MAX_DRAFT_TEAMMATES = 8;
 export const ProposedTeammateSchema = z.object({
   name: z.string().min(1).max(120),
   role: z.string().min(1).max(80),
-  /** Global template to take persona, engine and model from, by name; null for a fresh persona. */
+  /** Global template to take the engine, the model and the avatar from, by name; null for none. */
   template: z.string().max(120).nullable(),
-  /** Persona when no template fits (a few sentences, second person). */
+  /** The persona, a few sentences in the second person. Empty beside a template: the template's. */
   personaMd: z.string().max(4000),
   /** True for the department's lead: its Peter instance. */
   lead: z.boolean(),
@@ -39,7 +50,7 @@ export const ProposedDepartmentSchema = z.object({
   writePolicy: z.enum(WRITE_POLICIES),
   /** One sentence: what the policy allows and forbids for this department. */
   policy: z.string().max(500),
-  /** MCP servers the department's teammates need, by name (hubspot, slack, xero, github...). Recommendations only. */
+  /** The connections the department's teammates need, by name (hubspot, slack, xero, web...). Accepting grants the ones the company has. */
   toolbox: z.array(z.string().min(1).max(64)).max(12),
   teammates: z.array(ProposedTeammateSchema).min(1).max(MAX_DRAFT_TEAMMATES),
 });
@@ -83,12 +94,18 @@ export interface DraftRow {
   decided_by_kind: "user" | "teammate" | null;
   decided_by_id: string | null;
   decided_at: Date | null;
-  outcome: { departments: { id: string; name: string }[]; teammates: { id: string; name: string }[] } | null;
+  outcome: {
+    departments: { id: string; name: string }[];
+    teammates: { id: string; name: string }[];
+    /** What accepting granted, department by department. Absent on a draft accepted before grants. */
+    toolboxes?: DepartmentToolbox[];
+  } | null;
   created_at: Date;
   updated_at: Date;
 }
 
-export function draftToJson(row: DraftRow) {
+/** A draft as the API gives it. `connections` are the company's, to say what an open org draft would grant. */
+export function draftToJson(row: DraftRow, connections: readonly CompanyConnection[] = []) {
   return {
     id: row.id,
     companyId: row.company_id,
@@ -107,9 +124,29 @@ export function draftToJson(row: DraftRow) {
       row.decided_by_kind && row.decided_by_id ? { kind: row.decided_by_kind, id: row.decided_by_id } : null,
     decidedAt: row.decided_at?.toISOString() ?? null,
     outcome: row.outcome,
+    toolboxes: draftToolboxes(row, connections),
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
+}
+
+/** Drafts as the API gives them, each open org draft with what accepting it now would grant. */
+export async function describeDrafts(db: Queryable, companyId: string, rows: DraftRow[]) {
+  const open = rows.some((r) => r.kind === "org" && r.status === "proposed");
+  const connections = open ? await companyConnections(db, companyId) : [];
+  return rows.map((r) => draftToJson(r, connections));
+}
+export async function describeDraft(db: Queryable, companyId: string, row: DraftRow) {
+  return (await describeDrafts(db, companyId, [row]))[0]!;
+}
+
+/** What the company is for, as a person wrote it when setting it up (`settings.purpose`); empty when unsaid. */
+export async function companyPurpose(db: Queryable, companyId: string): Promise<string> {
+  const res = await db.query<{ purpose: string | null }>(
+    "SELECT settings->>'purpose' AS purpose FROM companies WHERE id = $1",
+    [companyId],
+  );
+  return (res.rows[0]?.purpose ?? "").trim();
 }
 
 export async function listDrafts(db: Queryable, companyId: string): Promise<DraftRow[]> {
@@ -157,10 +194,19 @@ interface OrgSnapshot {
   members: { department_id: string; teammate_id: string }[];
   templates: Template[];
   enabledEngines: string[];
+  connections: CompanyConnection[];
+}
+
+/** What a draft's tool name is matched against, and what decides its mode. */
+interface CompanyConnection {
+  name: string;
+  catalog_id: string | null;
+  kind: string;
+  tools: { write: boolean; off?: boolean }[];
 }
 
 async function snapshot(db: Queryable, companyId: string): Promise<OrgSnapshot> {
-  const [departments, teammates, members, templates, engines] = await Promise.all([
+  const [departments, teammates, members, templates, engines, connections] = await Promise.all([
     db.query<OrgSnapshot["departments"][number]>(
       "SELECT id, name, write_policy, lead_teammate_id, sandbox FROM departments WHERE company_id = $1 ORDER BY created_at",
       [companyId],
@@ -178,6 +224,7 @@ async function snapshot(db: Queryable, companyId: string): Promise<OrgSnapshot> 
       [companyId],
     ),
     db.query<{ id: string }>("SELECT id FROM engines WHERE enabled"),
+    companyConnections(db, companyId),
   ]);
   return {
     departments: departments.rows,
@@ -185,7 +232,76 @@ async function snapshot(db: Queryable, companyId: string): Promise<OrgSnapshot> 
     members: members.rows,
     templates: templates.rows,
     enabledEngines: engines.rows.map((e) => e.id),
+    connections,
   };
+}
+
+// --- What a draft's toolbox comes to ----------------------------------------------
+
+/** One department's toolbox as the company can grant it: each tool the draft names, and what it resolves to. */
+export interface DepartmentToolbox {
+  department: string;
+  /** `connection` and `mode` are null for a tool the company has not connected: granted to nobody. */
+  tools: { name: string; connection: string | null; mode: ToolMode | null }[];
+}
+
+/**
+ * A draft names tools loosely (hubspot, web, gmail). Each is the company's connection of that name, else the
+ * one added from that catalog entry, else, for `web`, the company's web connection whatever it is called.
+ * The mode is the department's cap (read in a read-only department, ask elsewhere), and read for a
+ * connection with nothing that writes. A tool that resolves to no connection is granted to nobody.
+ */
+export function resolveToolbox(
+  names: readonly string[],
+  writePolicy: string,
+  connections: readonly CompanyConnection[],
+): DepartmentToolbox["tools"] {
+  return names.map((name) => {
+    const wanted = name.trim().toLowerCase();
+    const found =
+      connections.find((c) => c.name.toLowerCase() === wanted) ??
+      connections.find((c) => c.catalog_id === wanted) ??
+      (wanted === "web" ? connections.find((c) => c.kind === "web") : undefined);
+    if (!found) return { name, connection: null, mode: null };
+    // What a teammate can call: a tool switched off for everyone is no tool.
+    const live = found.tools.filter((t) => !t.off);
+    const reads = found.kind === "web" || (live.length > 0 && live.every((t) => !t.write));
+    return { name, connection: found.name, mode: reads ? "read" : departmentCap(writePolicy) };
+  });
+}
+
+/** The connections a teammate could use now: one switched off is not one the company has. */
+async function companyConnections(db: Queryable, companyId: string): Promise<CompanyConnection[]> {
+  return (
+    await db.query<CompanyConnection>(
+      "SELECT name, catalog_id, kind, tools FROM connections WHERE company_id = $1 AND enabled ORDER BY created_at",
+      [companyId],
+    )
+  ).rows;
+}
+
+/**
+ * An org draft's toolboxes: what accepting granted once it is accepted, what accepting now would grant while
+ * it is open. Nothing for a draft not accepted, or an audit.
+ */
+function draftToolboxes(row: DraftRow, connections: readonly CompanyConnection[]): DepartmentToolbox[] {
+  if (row.kind !== "org" || row.status === "rejected") return [];
+  if (row.status === "accepted") return row.outcome?.toolboxes ?? [];
+  const proposal = OrgProposalSchema.safeParse(row.proposal);
+  if (!proposal.success) return [];
+  return proposal.data.departments.map((d) => ({
+    department: d.name,
+    tools: resolveToolbox(d.toolbox, d.writePolicy, connections),
+  }));
+}
+
+/** The toolbox those tools come to: one line a connection, however many of the draft's names reach it. */
+function grantsOf(tools: DepartmentToolbox["tools"]): ToolboxEntry[] {
+  const grants = new Map<string, ToolboxEntry>();
+  for (const t of tools)
+    if (t.connection && t.mode && !grants.has(t.connection))
+      grants.set(t.connection, { connection: t.connection, mode: t.mode });
+  return [...grants.values()];
 }
 
 // --- The heuristic proposal: department templates by keyword -----------------------
@@ -312,7 +428,7 @@ export function heuristicOrg(brief: string, org: OrgSnapshot): OrgProposal {
   const names = departments.map((d) => `${d.name} (${d.teammates.length})`).join(", ");
   return {
     summary: departments.length
-      ? `From "${brief.slice(0, 120)}": ${names}. Toolboxes are recommendations; nothing is granted until M5's approvals.`
+      ? `From "${brief.slice(0, 120)}": ${names}. Accepting grants each teammate the tools named that the company has connected.`
       : `Every department the brief calls for already exists: ${[...existing].join(", ")}. Nothing to add.`,
     departments,
   };
@@ -356,10 +472,18 @@ export function architectSystemPrompt(org: OrgSnapshot): string {
     : "- none yet";
   const roster =
     org.teammates.map((t) => `- ${t.name} (@${t.handle}), ${t.role}`).join("\n") || "- nobody yet";
+  const connections =
+    org.connections
+      .map((c) => {
+        const from = c.kind === "web" ? "the board's own web reader" : catalogEntry(c.catalog_id)?.name;
+        return `- ${c.name}${from ? `: ${from}` : ""}`;
+      })
+      .join("\n") || "- none yet";
   return [
     "You are Peter, the project manager of an AI company on the RosterDock board, acting as its architect.",
-    "From what the owner asks for, propose the departments to add: each with a write policy (readonly: nothing touches a live system; drafts: drafts are made, live writes ask; ask: every write asks), a one-sentence policy, the MCP toolbox its teammates need by name (hubspot, slack, xero, github, n8n, gong, web...), and its teammates.",
-    "Reuse the global templates by name where a role fits; otherwise write a short second-person persona. Mark one teammate per department as lead. Every department that does live work needs a reviewer.",
+    "From what the owner asks for, propose the departments to add: each with a write policy (readonly: nothing touches a live system; drafts: drafts are made, live writes ask; ask: every write asks), a one-sentence policy, the toolbox its teammates need, and its teammates.",
+    "A toolbox names connections. Name one the company has exactly as it is listed below; accepting the draft grants it to the department's teammates. A tool the department needs that the company has not connected is named anyway (hubspot, slack, xero, github, n8n, gong, web...): the owner sees it as not connected, and nobody is granted it.",
+    "Reuse the global templates by name where a role fits: a template gives a teammate its engine and model, and its persona when you leave personaMd empty. Write a short second-person persona wherever this company's work needs saying, with or without a template; a persona you write is the teammate's. Mark one teammate per department as lead. Every department that does live work needs a reviewer.",
     "Never propose a department that already exists, never reuse a taken teammate name (add a number: Cody 2), never include credential values.",
     "This is a draft the owner accepts; nothing you propose is granted by itself.",
     "",
@@ -371,6 +495,9 @@ export function architectSystemPrompt(org: OrgSnapshot): string {
     "",
     "Teammates that exist:",
     roster,
+    "",
+    "Connections the company has:",
+    connections,
   ].join("\n");
 }
 
@@ -575,7 +702,7 @@ export async function acceptDraft(
   const { result } = await mutate(deps.db, companyId, actor, async (ctx) => {
     const draft = await loadDraft(ctx.client, companyId, draftId, true);
     if (draft.status !== "proposed") throw new HttpError(409, `this draft is already ${draft.status}`);
-    const outcome: NonNullable<DraftRow["outcome"]> = { departments: [], teammates: [] };
+    const outcome: NonNullable<DraftRow["outcome"]> = { departments: [], teammates: [], toolboxes: [] };
     if (draft.kind === "org") {
       const proposal = OrgProposalSchema.parse(draft.proposal);
       const org = await snapshot(ctx.client, companyId);
@@ -583,6 +710,10 @@ export async function acceptDraft(
       if (problems.length)
         throw new HttpError(409, `the draft no longer fits the company: ${problems.join("; ")}`);
       for (const d of proposal.departments) {
+        // The person accepting grants what the draft names, as far as the company has it connected.
+        const tools = resolveToolbox(d.toolbox, d.writePolicy, org.connections);
+        const toolbox = grantsOf(tools);
+        outcome.toolboxes!.push({ department: d.name, tools });
         const created: { id: string; name: string; lead: boolean }[] = [];
         for (const t of d.teammates) {
           const tpl = t.template ? org.templates.find((x) => x.name === t.template) : undefined;
@@ -590,24 +721,26 @@ export async function acceptDraft(
           const model = tpl?.model ?? DEFAULT_MODEL;
           const row = (
             await ctx.client.query<{ id: string; name: string }>(
-              `INSERT INTO teammates (company_id, name, handle, role, persona_md, playbooks, engine, model, avatar)
-               VALUES ($1, $2, $3, $4, $5, '[]', $6, $7, $8) RETURNING id, name`,
+              `INSERT INTO teammates (company_id, name, handle, role, persona_md, playbooks, engine, model, avatar, toolbox)
+               VALUES ($1, $2, $3, $4, $5, '[]', $6, $7, $8, $9) RETURNING id, name`,
               [
                 companyId,
                 t.name,
                 handleFor(t.name),
                 t.role,
-                tpl?.persona_md ?? t.personaMd,
+                // A persona Peter wrote for this company is the hire's; the template's when he wrote none.
+                t.personaMd.trim() || (tpl?.persona_md ?? ""),
                 engine,
                 model,
                 tpl?.avatar ?? t.name.slice(0, 1).toUpperCase(),
+                JSON.stringify(toolbox),
               ],
             )
           ).rows[0]!;
           await ctx.emit(
             "teammate.created",
             { kind: "teammate", id: row.id },
-            { name: row.name, role: t.role, engine, model, fromDraft: draft.id },
+            { name: row.name, role: t.role, engine, model, toolbox, fromDraft: draft.id },
           );
           created.push({ ...row, lead: t.lead });
           outcome.teammates.push(row);

@@ -556,7 +556,16 @@ export async function discoverConnectionTools(
     throw new HttpError(422, "only MCP connections discover tools; OpenAPI ones carry a manifest");
   if (row.transport === "stdio") assertStdioCommand(deps.stdioCommands ?? [], row.command, row.args);
   const entry = catalogEntry(row.catalog_id);
-  const found = await discoverTools(targetFor(row), deps);
+  let found: Awaited<ReturnType<typeof discoverTools>>;
+  try {
+    found = await discoverTools(targetFor(row), deps);
+  } catch (err) {
+    // What the board refuses (a credential not set, an address it does not reach) keeps its own answer. A
+    // server that did not answer is the server's fault, said in the words a Check records.
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500) throw err;
+    throw new HttpError(502, `${row.name} did not answer: ${(err as Error).message.slice(0, 300)}`);
+  }
   const before = new Map((row.tools ?? []).map((t) => [t.name, t]));
   const tools: ConnectionTool[] = found.map((t) => {
     const prior = before.get(t.name);

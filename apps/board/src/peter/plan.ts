@@ -2,8 +2,10 @@
 // definition, at most a few clarifying questions, and tasks with briefs,
 // acceptance criteria, expected outputs, dependencies (a DAG by construction)
 // and an assignee chosen by role and load. The model produces the plan when
-// Peter has one; the heuristic produces it otherwise, and whenever the model's
-// plan does not validate. Both are pure functions of the goal and the roster.
+// Peter has one; the heuristic produces it otherwise, and when the model
+// declines or its call fails. A plan that does not validate goes back to the
+// model once with the reasons; refused again, the goal waits for a person
+// (goals.ts). Both are pure functions of the goal and the roster.
 // The intake shape is the v1 prototype planner's task pack, with lanes
 // replaced by teammates and departments.
 
@@ -102,7 +104,8 @@ export function validatePlan(
     const mate = handles.get(t.assignee.replace(/^@/, "").toLowerCase());
     if (!mate) errors.push(`task ${i + 1} names @${t.assignee.replace(/^@/, "")}, who is not on the roster`);
     else if (mate.id === roster.managerId) errors.push(`task ${i + 1} is assigned to the manager`);
-    else if (isReviewer(mate.role)) errors.push(`task ${i + 1} is assigned to a reviewer`);
+    else if (isReviewer(mate.role))
+      errors.push(`task ${i + 1} is assigned to @${mate.handle}, a reviewer: reviewers get no tasks`);
     for (const d of t.dependsOn) {
       if (d < 0 || d >= i) errors.push(`task ${i + 1} depends on task ${d + 1}, which is not earlier`);
     }
@@ -254,12 +257,22 @@ export function heuristicPlan(input: PlanInput, roster: Roster): Plan {
 // --- Prompts for the model path ---------------------------------------------
 
 export function plannerSystemPrompt(roster: Roster): string {
-  const team = roster.teammates
-    .filter((m) => m.id !== roster.managerId)
+  const seats = (m: RosterMate) =>
+    m.departmentIds.length
+      ? `, in ${m.departmentIds.map((d) => roster.departments.find((x) => x.id === d)?.name ?? d).join("/")}`
+      : "";
+  const others = roster.teammates.filter((m) => m.id !== roster.managerId);
+  // The reviewers are listed apart: a role like "safety reviewer" reads as someone to hand the safety work to.
+  const team = others
+    .filter((m) => !isReviewer(m.role))
     .map(
       (m) =>
-        `- @${m.handle} (${m.name}), ${m.role}, ${m.load} open task${m.load === 1 ? "" : "s"}${m.departmentIds.length ? `, in ${m.departmentIds.map((d) => roster.departments.find((x) => x.id === d)?.name ?? d).join("/")}` : ""}`,
+        `- @${m.handle} (${m.name}), ${m.role}, ${m.load} open task${m.load === 1 ? "" : "s"}${seats(m)}`,
     )
+    .join("\n");
+  const reviewers = others
+    .filter((m) => isReviewer(m.role))
+    .map((m) => `- @${m.handle} (${m.name}), ${m.role}${seats(m)}`)
     .join("\n");
   const depts =
     roster.departments.map((d) => `- ${d.name} (write policy: ${d.writePolicy})`).join("\n") || "- none";
@@ -267,8 +280,12 @@ export function plannerSystemPrompt(roster: Roster): string {
     "You are Peter, the project manager of an AI company on the RosterDock board. You plan; you never execute.",
     "Turn the owner's goal into a plan the team can run without you: background, the required outcome, a verifiable done definition, and tasks.",
     "",
-    "The team (assign by role, prefer the least loaded; never assign a reviewer, they review every task automatically; never assign yourself):",
+    "The team you give work to (assign by role, prefer the least loaded; never assign yourself):",
     team || "- nobody yet",
+    "",
+    "Reviewers (never give one a task: every task is reviewed automatically, by a reviewer in its department first):",
+    reviewers || "- none: a person reviews",
+    "A check the goal needs (safety, accuracy, compliance, sign-off) is a review, not a task: write it into the acceptance criteria of the task it checks, and that task's reviewer scores it.",
     "",
     "Departments:",
     depts,

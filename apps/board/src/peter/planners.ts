@@ -215,13 +215,20 @@ export function plannerRouter(opts: {
       const companyId = req.trace?.companyId;
       if (!companyId) throw new Error("a planning call must name its company");
       const r = await resolve(companyId);
-      if (!r.kind) throw new Error(r.reason);
+      if (!r.kind) throw new PlannerUnavailableError(r.reason);
       // Codex cannot take the Claude model on the manager's row: the company's Codex model, or Codex's own.
       const model = r.kind === "codex_cli" ? (r.choice.model ?? "") : req.model;
       return opts.models[r.kind]!.complete({ ...req, model });
     },
   };
 }
+
+/**
+ * The brain a company chose does not work on this board (not installed, not signed in, no key). Nothing was
+ * asked of a model: the company plans by role until it does, and the goal says why. A call that was made
+ * and failed is any other error.
+ */
+export class PlannerUnavailableError extends Error {}
 
 /** Whether this company's planning reaches a model. */
 export async function modelAvailable(model: PeterModel, companyId: string): Promise<boolean> {

@@ -133,11 +133,13 @@ pnpm dev:worker
 
 Then, in the browser:
 
-1. Sign in with any email and create a company; Peter is seated with it. The dev login lets anyone who
-   reaches the board sign in as anyone and create companies, so it stays on this machine: a real install
-   signs in through your identity provider and names who may create companies (`docs/install.md`).
-2. **Teammates > Peter**: under Brain, pick the engine **No model (plans by role)**, so he never plans
-   through a `claude` or `codex` CLI that happens to be signed in on this machine.
+1. Sign in with any email and create a company; name it and Peter is seated with it. The dev login lets
+   anyone who reaches the board sign in as anyone and create companies, so it stays on this machine: a real
+   install signs in through your identity provider and names who may create companies (`docs/install.md`).
+2. The company's set-up is open. Go to its **Models** step and pick **No model (plans by role)**, so Peter
+   never plans through a `claude` or `codex` CLI that happens to be signed in on this machine, press
+   **Continue**, then **Finish without a team**: this demo hires by hand. (With a model, the set-up's other
+   steps say what the company is for and connect its tools, and Peter drafts the team.)
 3. **Teammates > Hire from template**: Ricky (researcher), Brody (requirements) and a third teammate named
    Stubby with the role "n8n engineer", each with the engine **Stub (no model)**.
 4. **Company > New goal**: "Send a weekly digest of Gong calls with next steps to #sales every Friday."

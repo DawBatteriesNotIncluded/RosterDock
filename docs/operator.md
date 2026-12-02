@@ -60,17 +60,18 @@ board, Postgres and, by default, public HTTPS for the model API and the git host
 Everything that needs a person is one sentence in the webhook (`board.notifySecret`, or a per-company env
 var name in Settings) and a row in the Approvals or Company page:
 
-| Sentence                                    | What to do                                                                                               |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| A teammate asks approval to write …         | Approvals: read the exact payload and its hash; Approve and run, or Reject with a note (see below).      |
-| The approved write could not be sent        | The connection is off, gone or refusing: Settings, Connections; fix and let the teammate propose again.  |
-| Peter has questions before planning …       | The goal card: answer them; Peter plans.                                                                 |
-| Peter needs you on … (a goal turned amber)  | The goal card: a task failed three times; read the runs, fix the brief or the toolbox, restart the task. |
-| Pull request opened for …                   | Merge it (or not) on the git host; merging is yours by design.                                           |
-| … carries binary files a review cannot show | Reviews: the review is a person's now. Look at the files on the run, then approve or request changes.    |
-| Budget alert                                | Settings: raise the budget, or leave it and let runs wait at the gate.                                   |
-| Peter proposes … / audited …                | The Company page: accept or decline the draft.                                                           |
-| … runs cost 3× their usual                  | The teammate's page and their last runs; a bigger model, a bigger task, or a loop. Nothing stopped.      |
+| Sentence                                    | What to do                                                                                                                                                                                               |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A teammate asks approval to write …         | Approvals: read the exact payload and its hash; Approve and run, or Reject with a note (see below).                                                                                                      |
+| The approved write could not be sent        | The connection is off, gone or refusing: Settings, Connections; fix and let the teammate propose again.                                                                                                  |
+| Peter has questions before planning …       | The goal card: answer them; Peter plans.                                                                                                                                                                 |
+| Peter needs you on … (a goal turned amber)  | The goal card: a task failed three times; read the runs, fix the brief or the toolbox, restart the task.                                                                                                 |
+| Peter needs you on … (no plan made)         | The goal card says why: the board refused his plan twice, his model declined, or it could not be reached. Nothing has started: hand Peter the goal again, or pick another brain for him under Teammates. |
+| Pull request opened for …                   | Merge it (or not) on the git host; merging is yours by design.                                                                                                                                           |
+| … carries binary files a review cannot show | Reviews: the review is a person's now. Look at the files on the run, then approve or request changes.                                                                                                    |
+| Budget alert                                | Settings: raise the budget, or leave it and let runs wait at the gate.                                                                                                                                   |
+| Peter proposes … / audited …                | The Company page: accept or decline the draft. Accepting grants the connected tools the draft names.                                                                                                     |
+| … runs cost 3× their usual                  | The teammate's page and their last runs; a bigger model, a bigger task, or a loop. Nothing stopped.                                                                                                      |
 
 A task waiting on a person is amber on the board, "Needs you", and turns its goal amber (a task outside any
 open goal gets Peter's "Needs a person" note on it instead). A teammate's blocker names who it waits on by
@@ -135,6 +136,25 @@ menu (owners and admins); a cancelled task is reopened from Details.
   refuses outright is replaced by a failed run that says why.
 - **Stop a run.** The run panel's Stop: a queued run stops at once; a running one at its next heartbeat,
   a clone or the repository's tests in progress included.
+
+## Setting up a new company
+
+Create a company (the company menu, or the first screen of an empty board) opens five steps. Only the name
+is required; **Finish later** leaves at any point, and that browser shows a banner on the company's pages,
+for its owners and admins, until the set-up is finished or dismissed.
+
+| Step           | What it does                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name           | Makes the company, with Peter in it.                                                                                                                                                                                                                         |
+| What it is for | A few sentences, kept on the company (`settings.purpose`). It is Peter's brief: `POST /drafts/org` with no brief uses it.                                                                                                                                    |
+| Tools          | The web connection, then the connector catalog. A token is set once through `PUT /secrets/:name` and kept by name; a sign-in goes to the connector's own site and comes back to this step. All of it is Settings > Connections afterwards.                   |
+| Models         | What Peter plans with, from what works where the board runs (`settings.planner`), and Settings > Models for the company's own accounts.                                                                                                                      |
+| Peter's draft  | Peter proposes the departments, teammates, personas and tools. Each tool shows as granted on accept, to read or to ask before writing, or as not connected. Accepting creates the team and grants the connected tools; the Company page is next, for a goal. |
+
+What a board's operator decides shows in the Tools step: a connector that signs in by OAuth, and any pasted
+token, need the secret store (`ROSTERDOCK_SECRET_STORE`); a connector that runs as a command needs its line
+in `ROSTERDOCK_STDIO_COMMANDS`; a private address needs `ROSTERDOCK_PRIVATE_DESTINATIONS`. The step names
+the setting when one stands in the way.
 
 ## Changing the company from files
 

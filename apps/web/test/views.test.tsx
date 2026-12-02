@@ -237,10 +237,12 @@ describe("views render with sample data", () => {
     // Spend in tokens and money, the cap, and the caps control for a person who may decide.
     expect(withPeter).toContain("413.7k tokens · £1.87 · cap 2.00M");
     expect(withPeter).toContain(">Caps<");
-    // Drafts: the org proposal with its toolbox as a recommendation, and the audit's finding.
+    // Drafts: the org proposal with what accepting it grants, and the audit's finding.
     expect(withPeter).toContain("Peter proposes");
     expect(withPeter).toContain("Finn · finance analyst · lead");
-    expect(withPeter).toContain("Toolbox recommended: xero. Nothing is granted");
+    expect(withPeter).toContain("On accept, each gets");
+    expect(withPeter).toContain("xero · not connected");
+    expect(withPeter).not.toContain("Nothing is granted");
     expect(withPeter).toContain("Accept and create");
     expect(withPeter).toContain("nobody whose role reviews it");
     expect(withPeter).toContain("Design from a brief");

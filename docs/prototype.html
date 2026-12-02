@@ -93,6 +93,7 @@
   .btn.ghost { background: var(--surface); border-color: var(--border); color: var(--ink); }
   .btn.ghost:hover { background: var(--surface-2); }
   .btn.danger { background: var(--surface); border-color: var(--border); color: var(--bad); }
+  .btn.sm { padding: 6px 10px; font-size: 12px; }
   .btn.block { width: 100%; padding: 11px; font-size: 14px; }
   .btn:disabled { opacity: .5; cursor: default; }
   .segs { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 8px; background: var(--border); }
@@ -566,7 +567,7 @@
           <div class="me">${av('you', 'm')}<div style="display:flex;flex-direction:column"><span style="font-size:13px;font-weight:600">Daniel</span><span style="font-size:12px;color:var(--muted)">Owner</span></div></div>
         </div>
       </aside>
-      <div class="main">${VIEWS[S.view]()}</div>`;
+      <div class="main">${setupBanner()}${VIEWS[S.view]()}</div>`;
     if (S.modal) document.getElementById('modal-root').innerHTML = S.modal(); else document.getElementById('modal-root').innerHTML = '';
     bind();
     syncOffice();
@@ -812,14 +813,6 @@
         <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn ghost" data-act="closeModal">Cancel</button><button type="submit" class="btn primary">Create department</button></div>
       </form></div></div>`;
   }
-  const createCompanyModal = () => () => `<div class="overlay" data-act="closeModal"><div class="modal" data-stop="1">
-    <h2>Create a company</h2>
-    <form data-form="company" style="display:flex;flex-direction:column;gap:14px">
-      <div class="field"><label>Name</label><input name="name" placeholder="e.g. Globex Delivery" required autocomplete="off"></div>
-      <div class="field"><label>Template</label><select name="tpl"><option value="gtm">GTM company · Engineering, Research, Marketing ops</option><option value="studio">Product studio · Build cell, Docs shop, Audit office</option><option value="agency">Research agency · Research only</option><option value="blank">Blank · no departments yet</option></select></div>
-      <span class="hint">A company is its own board, departments, projects and budget. Teammate templates and plugged-in MCPs are shared across companies; permissions are not.</span>
-      <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn ghost" data-act="closeModal">Cancel</button><button type="submit" class="btn primary">Create company</button></div>
-    </form></div></div>`;
   const createProjectModal = () => () => `<div class="overlay" data-act="closeModal"><div class="modal" data-stop="1">
     <h2>New project</h2>
     <form data-form="project" style="display:flex;flex-direction:column;gap:14px">
@@ -1098,6 +1091,117 @@
     else if (VIEWS[kind]) { S.view = kind; }
     render();
   }
+  // ---------- Setting up a company ----------
+  // Five steps in place of the old name dialog: the name, what the company is for, its tools, what it thinks
+  // with, then Peter's draft of its team, which the person accepts. Only the name is required; Finish later
+  // leaves a banner on the company's pages that leads back in.
+  const SETUP_STEPS = [['name', 'Name'], ['purpose', 'What it is for'], ['tools', 'Tools'], ['models', 'Models'], ['team', 'Peter’s draft']];
+  const SETUP_NEXT = { purpose: 'what it is for', tools: 'its tools', models: 'its models', team: 'Peter’s draft of the team' };
+  const SETUP_CATALOG = [
+    { id: 'hubspot', name: 'HubSpot', cat: 'CRM', desc: 'CRM reads (contacts, companies, deals, lists) and approval-gated writes.', ask: 'signin' },
+    { id: 'slack', name: 'Slack', cat: 'Communication', desc: 'Read channels and threads; posting a message is a write that asks.', ask: 'token', token: 'SLACK_MCP_TOKEN', url: 'https://mcp.slack.com/mcp' },
+    { id: 'n8n', name: 'n8n', cat: 'Automation', desc: 'Search workflows and their runs; building, publishing or running one asks.', ask: 'token', token: 'N8N_MCP_TOKEN', url: 'https://n8n.example.com/mcp-server/http' },
+    { id: 'xero', name: 'Xero', cat: 'Finance', desc: 'Accounting reads (invoices, bank transactions, contacts); every posting asks.', blocked: 'Xero runs as a command inside the board, and its operator has not listed that command (board.stdioCommands on the chart, or ROSTERDOCK_STDIO_COMMANDS).' },
+  ];
+  const SETUP_BRAINS = [
+    ['auto', 'Automatic', null, 'The first that works here: the Claude Code CLI, then the Codex CLI, then an API key.'],
+    ['claude_cli', 'Claude Code CLI', true, 'signed in (claude.ai, max)'],
+    ['codex_cli', 'Codex CLI', false, 'installed, not signed in: run codex login where the board runs'],
+    ['api', 'Anthropic API', false, 'no ANTHROPIC_API_KEY on the board'],
+    ['none', 'No model (plans by role)', null, 'Peter splits every goal by role (research, requirements, build) and asks no questions.'],
+  ];
+  // What Peter drafts in this prototype: two departments from the teammates it already has.
+  const SETUP_DRAFT = [
+    { id: 'research', name: 'Research', policy: 'readonly', rule: 'Reads published evidence; writes nothing outside its tasks.', lead: 'ricky', members: ['brody', 'verifier'], tools: ['web'],
+      personas: { ricky: 'You research from published evidence and cite every source; a claim with no source is marked as one.', brody: 'You turn findings into requirements a builder can act on, with what is out of scope.' } },
+    { id: 'delivery', name: 'Delivery', policy: 'drafts', rule: 'Drafts are automatic; anything sent or changed in a live system asks first.', lead: 'cody', members: ['archy'], tools: ['web', 'hubspot', 'gmail'],
+      personas: { cody: 'You build and test what the requirements ask for, and say what you could not verify.' } },
+  ];
+  const newSetup = () => ({ step: 'name', co: null, purpose: '', web: false, tools: {}, open: null, via: 'auto', draft: null });
+  const setupHas = (st, tool) => (tool === 'web' ? st.web : !!st.tools[tool]);
+  const setupGrant = (st, d, tool) => !setupHas(st, tool) ? `${tool} · not connected` : `${tool} · ${d.policy === 'readonly' || tool === 'web' ? 'reads' : 'reads, and asks you before it writes'}`;
+  const setupFoot = (back, right) => `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${back ? `<button class="btn ghost" data-setupstep="${back}">${I.back}<span>Back</span></button>` : ''}<span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">${right}</span></div>`;
+  const setupHead = (title, text) => `<div style="display:flex;flex-direction:column;gap:6px"><h2 style="margin:0;font-size:17px">${title}</h2><span style="font-size:13px;line-height:1.55;color:var(--ink-2);max-width:62ch">${text}</span></div>`;
+  const setupCard = (inner) => `<div class="card" style="padding:20px 22px;display:flex;flex-direction:column;gap:16px">${inner}</div>`;
+  const setupBanner = () => {
+    const st = S.setup;
+    if (!st || !st.co || st.co !== S.company || S.view === 'setup') return '';
+    return `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 28px;border-bottom:1px solid var(--border);background:var(--surface);font-size:13px"><span style="flex:1;min-width:220px"><b>${esc(COMPANIES[st.co].name)} is not set up yet.</b> <span style="color:var(--muted)">Next: ${SETUP_NEXT[st.step]}.</span></span><button class="btn ghost sm" data-act="setupDismiss">Dismiss</button><button class="btn primary sm" data-act="setupResume">Continue setting up</button></div>`;
+  };
+  VIEWS.setup = () => {
+    const st = S.setup || newSetup(); const at = SETUP_STEPS.findIndex((s) => s[0] === st.step); const co = st.co ? COMPANIES[st.co] : null; const name = co ? esc(co.name) : '';
+    const rail = `<div style="display:flex;align-items:center;flex-wrap:wrap;row-gap:8px">${SETUP_STEPS.map(([id, label], i) => `${i ? '<span style="width:16px;height:1px;background:var(--border);margin:0 6px"></span>' : ''}<button ${co && id !== 'name' && i !== at ? `data-setupstep="${id}"` : 'disabled'} ${i === at ? 'aria-current="step"' : ''} style="display:flex;align-items:center;gap:8px;font-size:13px;${i === at ? 'font-weight:600;color:var(--ink)' : 'color:var(--muted)'}"><span class="mono" style="width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;border:1px solid ${i === at ? 'var(--btn)' : 'var(--border)'};background:${i === at ? 'var(--btn)' : 'var(--surface)'};color:${i === at ? 'var(--btn-ink)' : 'inherit'}">${i < at ? '✓' : i + 1}</span>${label}</button>`).join('')}</div>`;
+    let body = '';
+    if (st.step === 'name') body = `<form data-form="setupname">${setupCard(`${setupHead('What is the company called?', 'It starts with Peter, its project manager. The next steps tell him what the company is for and what it can reach, and he drafts the rest of the team for you to accept.')}
+      <div class="field"><label>Name</label><input name="name" placeholder="Acme Studio" required autocomplete="off"></div>
+      ${setupFoot(null, '<button type="submit" class="btn primary">Create and continue</button>')}
+      <span class="hint">Starting from a company file instead? Create the company, choose Finish later, and import the file in Settings, Templates.</span>`)}</form>`;
+    if (st.step === 'purpose') body = `<form data-form="setuppurpose">${setupCard(`${setupHead(`What is ${name} for?`, 'A few sentences in your own words: what it makes or does, for whom, and the work you want done first. Peter reads this when he drafts the team, so the departments and personas fit this company and not a template.')}
+      <div class="field"><label>What it is for</label><textarea name="purpose" style="min-height:130px" placeholder="A small agency that builds automations for its clients: scope each request, build and test the workflow, and report every week what changed and what it saved.">${esc(st.purpose)}</textarea></div>
+      ${setupFoot(null, '<button type="button" class="btn ghost" data-setupstep="tools">Skip for now</button><button type="submit" class="btn primary">Save and continue</button>')}`)}</form>`;
+    if (st.step === 'tools') body = `${setupCard(`${setupHead('What can the team reach?', 'Connect what the work needs. Peter sees what is connected and gives each teammate only the tools their work calls for. Reads run by themselves; anything that writes to a live system waits for you in Approvals.')}
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--border);border-radius:8px"><div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:2px"><b style="font-size:14px">The web</b><span style="font-size:13px;color:var(--ink-2)">The board reads public web pages for the teammates who are given it. It only reads, and every page is recorded in Activity.</span></div>${st.web ? '<span style="font-size:12px;color:var(--ink-2)">✓ Connected</span>' : '<button class="btn primary sm" data-act="setupWeb">Connect the web</button>'}</div>`)}
+      <div class="card" style="display:flex;flex-direction:column"><div style="padding:16px 18px 12px;display:flex;flex-direction:column;gap:4px"><span class="eyebrow">From the catalog</span><span class="hint">Each asks only for what it needs. A token goes once into this company’s secrets and is kept by name. A server at an address of your own, or an API from its OpenAPI file, is added in Settings, Connections, where everything here stays.</span></div>
+      ${SETUP_CATALOG.map((e) => `<div style="display:flex;flex-direction:column;gap:10px;padding:12px 18px;border-top:1px solid var(--border)"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:14px">${e.name}</b><span style="font-size:12px;color:var(--muted)">${e.cat}</span><span style="margin-left:auto">${st.tools[e.id] ? `<span style="font-size:12px;color:var(--ink-2)">✓ ${e.ask === 'signin' ? 'Connected and signed in' : `Connected, token kept as ${e.token}`}</span>` : e.blocked ? '<span class="pill muted">Not on this board yet</span>' : st.open === e.id ? '' : `<button class="btn ghost sm" data-setupopen="${e.id}">${I.plug}<span>Connect</span></button>`}</span></div>
+        <span style="font-size:13px;color:var(--ink-2)">${e.desc}</span>${e.blocked && !st.tools[e.id] ? `<span class="hint">${e.blocked}</span>` : ''}
+        ${st.open === e.id && !st.tools[e.id] ? `<div style="display:flex;flex-direction:column;gap:12px;padding:12px 14px;border-radius:8px;background:var(--surface-2)">${e.ask === 'token' ? `<div class="field"><label>Address</label><input class="mono" value="${e.url}"></div><div class="grid2"><div class="field"><label>Kept under the name</label><input class="mono" value="${e.token}"><span class="hint">A name, never the token itself. Toolboxes and Settings show only this</span></div><div class="field"><label>Token</label><input type="password" class="mono" placeholder="paste the token" autocomplete="off"><span class="hint">Goes once into this company’s secrets and is never shown again</span></div></div>` : `<span class="hint">You sign in on ${e.name}’s own site once it is added; the board keeps the sign-in, and nobody sees it again.</span>`}<div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn ghost sm" data-setupopen="">Cancel</button><button class="btn primary sm" data-setupconnect="${e.id}">Add ${e.name}</button></div></div>` : ''}</div>`).join('')}</div>
+      ${setupFoot('purpose', '<button class="btn primary" data-setupstep="models">Continue</button>')}`;
+    if (st.step === 'models') body = `${setupCard(`${setupHead('What does the team think with?', 'This board’s own models: the Claude Code and Codex CLIs, signed in where the board runs, and an Anthropic API key. Teammates run on the CLIs on the board’s workers. Peter plans on the board itself, with the one you pick here.')}
+      <span style="font-size:13px">${st.via === 'none' ? 'Peter plans by role, without a model.' : st.via === 'codex_cli' || st.via === 'api' ? `The ${SETUP_BRAINS.find((b) => b[0] === st.via)[1]} does not work on this board, so Peter plans by role until it does.` : `Peter plans with the Claude Code CLI${st.via === 'auto' ? ', chosen automatically' : ''}.`}</span>
+      <div style="display:flex;flex-direction:column;gap:8px">${SETUP_BRAINS.map(([id, label, works, detail]) => `<label style="display:flex;align-items:flex-start;gap:12px;padding:10px 14px;border-radius:8px;cursor:pointer;border:1px solid ${st.via === id ? 'var(--ink)' : 'var(--border)'};background:${st.via === id ? 'var(--surface-2)' : 'transparent'}"><input type="radio" name="via" data-setupvia="${id}" ${st.via === id ? 'checked' : ''} style="margin-top:3px;accent-color:var(--ink)"><span style="display:flex;flex-direction:column;gap:2px"><span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:14px">${label}</b>${works === null ? '' : `<span class="pill muted">${works ? 'works here' : 'not available here'}</span>`}</span><span class="hint">${detail}</span></span></label>`).join('')}</div>
+      <span class="hint">Each teammate’s own model is on its page under Teammates once the team exists, Peter’s included.</span>`)}
+      <details class="card" style="padding:16px 22px"><summary style="cursor:pointer;font-size:14px;font-weight:600">Your own model accounts</summary><span class="hint" style="display:block;padding-top:12px">A company can add its own provider and key here, as in Settings, Models. Teammates do not think with them yet: until that is built, every teammate and Peter use this board’s own models.</span></details>
+      ${setupFoot('tools', '<button class="btn primary" data-setupstep="team">Continue</button>')}`;
+    if (st.step === 'team') {
+      const missing = [...new Set(SETUP_DRAFT.flatMap((d) => d.tools.filter((t) => !setupHas(st, t))))];
+      const connected = [st.web ? 'web' : '', ...Object.keys(st.tools)].filter(Boolean);
+      body = `${setupCard(`${setupHead('Peter’s draft of the team', `Peter reads what ${name} is for and what it has connected, and proposes its departments, teammates, their personas and their tools. Nothing exists until you accept it, and accepting gives each teammate the connected tools their department names.`)}
+        ${st.draft === 'thinking' ? `<div class="thinking"><span class="spin"></span><span>Peter is reading what ${name} is for and drafting its team</span></div><span class="hint">With a model this takes a minute or two. Keep this page open.</span>`
+        : st.draft === 'ready' ? `<span style="font-size:13px;line-height:1.55;color:var(--ink-2)">Two departments: one finds out, one delivers on it. Each has a reviewer of its own work.</span>
+          <div class="plan">${SETUP_DRAFT.map((d) => `<div class="plan-item" style="align-items:stretch;flex-direction:column;gap:10px"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><b style="font-size:14px">${d.name}</b><span class="pill muted">${d.policy === 'readonly' ? 'Read only' : 'Drafts auto, live writes ask'}</span></div><span class="hint">${d.rule}</span>
+            ${[d.lead, ...d.members].map((id) => `<div style="display:flex;align-items:flex-start;gap:10px">${av(id, 's')}<div style="display:flex;flex-direction:column;gap:2px"><span><b>${esc(AGENTS[id].name)}</b><span style="color:var(--muted)"> · ${esc(AGENTS[id].role)}${id === d.lead ? ' · lead' : ''}</span></span><span class="hint" style="line-height:1.45">${d.personas[id] ? esc(d.personas[id]) : `Persona from the ${esc(AGENTS[id].name)} template`}</span></div></div>`).join('')}
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="hint">On accept, each gets</span>${d.tools.map((t) => `<span class="tool" style="${setupHas(st, t) ? '' : 'border-style:dashed'}">${setupGrant(st, d, t)}</span>`).join('')}</div></div>`).join('')}</div>
+          ${missing.length ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border:1px solid var(--border);border-radius:8px"><span style="flex:1;min-width:200px;font-size:13px;color:var(--ink-2)">${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not connected, so nobody gets ${missing.length === 1 ? 'it' : 'them'}. Connect ${missing.length === 1 ? 'it' : 'them'} now and this draft grants ${missing.length === 1 ? 'it' : 'them'}; there is no need to ask Peter again.</span><button class="btn ghost sm" data-setupstep="tools">${I.plug}<span>Connect tools</span></button></div>` : ''}`
+        : st.purpose ? `<span style="font-size:13px;color:var(--ink-2)">${connected.length ? `He will see ${connected.join(' and ')} as connected.` : 'Nothing is connected yet, so his draft can name tools but nobody will be granted them.'}</span>`
+        : '<span style="font-size:13px;color:var(--ink-2)">Peter drafts from what the company is for, and that is not written yet.</span>'}`)}
+        ${st.draft === 'thinking' ? '' : setupFoot('models', st.draft === 'ready' ? '<button class="btn ghost" data-act="setupAsk">Ask Peter again</button><button class="btn primary" data-act="setupAccept">Accept and create the team</button>' : `<button class="btn ghost" data-act="setupFinish">Finish without a team</button>${st.purpose ? '<button class="btn primary" data-act="setupAsk">Ask Peter for a draft</button>' : '<button class="btn primary" data-setupstep="purpose">Say what it is for</button>'}`)}`;
+    }
+    return `<div class="topbar"><div class="topbar-l"><span class="title">${co ? `Set up ${name}` : 'Set up a company'}</span><span class="subtitle">Step ${at + 1} of ${SETUP_STEPS.length}</span></div><div class="topbar-r"><button class="btn ghost" data-act="setupLater">${co ? 'Finish later' : 'Cancel'}</button></div></div>
+      <div class="content"><div class="company scroll"><div style="margin:0 auto;width:100%;max-width:720px;display:flex;flex-direction:column;gap:20px">${rail}${body}</div></div></div>`;
+  };
+  function setupAct(a) {
+    const st = S.setup;
+    if (a === 'setupLater') { if (!st || !st.co) S.setup = null; S.view = 'company'; render(); return true; }
+    if (a === 'setupResume') { S.view = 'setup'; render(); return true; }
+    if (a === 'setupDismiss') { S.setup = null; render(); return true; }
+    if (!st) return false;
+    if (a === 'setupWeb') { st.web = true; render(); return true; }
+    if (a === 'setupAsk') { st.draft = 'thinking'; render(); setTimeout(() => { if (S.setup === st) { st.draft = 'ready'; render(); } }, 1400); return true; }
+    if (a === 'setupFinish') { S.setup = null; S.view = 'company'; render(); return true; }
+    if (a === 'setupAccept') {
+      const co = COMPANIES[st.co];
+      for (const d of SETUP_DRAFT) co.depts[d.id] = { id: d.id, name: d.name, lead: d.lead, members: d.members, policy: d.policy };
+      S.setup = null; S.view = 'company'; toast('Created 2 departments and 5 teammates. Hand Peter a goal.'); switchCompany(co.id); return true;
+    }
+    return false;
+  }
+  function bindSetup(app) {
+    app.querySelectorAll('[data-setupstep]').forEach((el) => el.addEventListener('click', () => { S.setup.step = el.dataset.setupstep; S.setup.open = null; render(); }));
+    app.querySelectorAll('[data-setupopen]').forEach((el) => el.addEventListener('click', () => { S.setup.open = el.dataset.setupopen || null; render(); }));
+    app.querySelectorAll('[data-setupconnect]').forEach((el) => el.addEventListener('click', () => { S.setup.tools[el.dataset.setupconnect] = true; S.setup.open = null; render(); }));
+    app.querySelectorAll('[data-setupvia]').forEach((el) => el.addEventListener('change', () => { S.setup.via = el.dataset.setupvia; render(); }));
+    app.querySelectorAll('form[data-form="setupname"]').forEach((f) => f.addEventListener('submit', (e) => {
+      e.preventDefault(); const name = String(new FormData(f).get('name') || '').trim(); if (!name) return;
+      const id = 'co-' + (++seq);
+      COMPANIES[id] = { id, name, template: 'Set up with Peter', depts: {}, projects: {} };
+      S.setup.co = id; S.setup.step = 'purpose'; switchCompany(id);
+    }));
+    app.querySelectorAll('form[data-form="setuppurpose"]').forEach((f) => f.addEventListener('submit', (e) => {
+      e.preventDefault(); const text = String(new FormData(f).get('purpose') || '').trim(); if (text.length < 3) return;
+      S.setup.purpose = text; S.setup.step = 'tools'; render();
+    }));
+  }
+
   function switchCompany(id) {
     S.company = id; S.project = 'all'; S.deptFilter = 'all'; S.selTask = null; S.companyMenu = false; S.officeScope = 'all';
     const firstDept = Object.values(D())[0];
@@ -1150,6 +1254,7 @@
     app.querySelectorAll('[data-act]').forEach((el) => el.addEventListener('click', (e) => { e.stopPropagation(); act(el.dataset.act); }));
     app.querySelectorAll('form[data-form="msg"]').forEach((f) => f.addEventListener('submit', (e) => { e.preventDefault(); sendMsg(f.querySelector('input').value); }));
     app.querySelectorAll('form[data-form="reply"]').forEach((f) => f.addEventListener('submit', (e) => { e.preventDefault(); const v = f.querySelector('input').value.trim(); if (!v) return; REVIEWS[S.selReview].comments[f.dataset.cid].msgs.push({ who: 'you', when: 'now', text: v }); render(); }));
+    bindSetup(app);
     const root = document.getElementById('modal-root');
     root.querySelectorAll('[data-stop]').forEach((el) => el.addEventListener('click', (e) => e.stopPropagation()));
     root.querySelectorAll('[data-act]').forEach((el) => el.addEventListener('click', (e) => { e.stopPropagation(); act(el.dataset.act); }));
@@ -1164,15 +1269,6 @@
       feedPush({ who: 'you', html: `<b>You</b> created the <b>${esc(name)}</b> department${tpl && tpl.roles.length ? ` from the ${esc(tpl.name)} template` : ''}`, meta: `now · ${AGENTS[lead].name} leads · ${members.length} member${members.length === 1 ? '' : 's'}`, go: 'org' });
       S.modal = null; S.view = 'org'; toast(`${name} created`); render();
     }));
-    root.querySelectorAll('form[data-form="company"]').forEach((f) => f.addEventListener('submit', (e) => {
-      e.preventDefault(); const fd = new FormData(f); const name = String(fd.get('name') || '').trim(); if (!name) return;
-      const id = 'co-' + (++seq); const tpl = String(fd.get('tpl'));
-      const depts = tpl === 'gtm' ? { engineering: { id: 'engineering', name: 'Engineering', lead: 'peter', members: ['cody', 'verifier'], policy: 'drafts' }, research: { id: 'research', name: 'Research', lead: 'ricky', members: ['brody'], policy: 'readonly' }, marketing: { id: 'marketing', name: 'Marketing Ops', lead: 'reporter', members: ['cody3'], policy: 'ask' } }
-        : tpl === 'studio' ? { build: { id: 'build', name: 'Build cell', lead: 'peter', members: ['cody', 'cody2', 'verifier'], policy: 'drafts' }, docs: { id: 'docs', name: 'Docs shop', lead: 'reporter', members: ['brody'], policy: 'readonly' }, audit: { id: 'audit', name: 'Audit office', lead: 'verifier', members: [], policy: 'readonly' } }
-        : tpl === 'agency' ? { research: { id: 'research', name: 'Research', lead: 'ricky', members: ['brody', 'archy'], policy: 'readonly' } } : {};
-      COMPANIES[id] = { id, name, template: f.querySelector('select[name="tpl"] option:checked').textContent.split(' · ')[0], depts, projects: {} };
-      S.modal = null; switchCompany(id); toast(`${name} created. Hand Peter a goal to open its first project.`);
-    }));
     root.querySelectorAll('form[data-form="project"]').forEach((f) => f.addEventListener('submit', (e) => {
       e.preventDefault(); const fd = new FormData(f); const name = String(fd.get('name') || '').trim(); if (!name) return;
       const id = 'p-' + (++seq); P()[id] = { id, name, client: String(fd.get('client') || '').trim() || 'Internal' };
@@ -1186,7 +1282,8 @@
     if (a === 'closeDrawer') { S.selTask = null; render(); return; }
     if (a === 'closeModal') { S.modal = null; render(); return; }
     if (a === 'companyMenu') { S.companyMenu = !S.companyMenu; render(); return; }
-    if (a === 'newcompany') { S.companyMenu = false; S.modal = createCompanyModal(); render(); return; }
+    if (a === 'newcompany') { S.companyMenu = false; S.setup = newSetup(); S.view = 'setup'; render(); return; }
+    if (a.startsWith('setup') && setupAct(a)) return;
     if (a === 'newproject') { S.modal = createProjectModal(); render(); return; }
     if (a === 'newdept' || a === 'adddept') { S.modal = createDeptModal(); render(); return; }
     if (a === 'designTeam') { S.modal = designTeamModal({ phase: 'input' }); render(); return; }
