@@ -20,7 +20,7 @@
     "@rosterdock/shared": "workspace:*",
     "fastify": "catalog:",
     "pg": "catalog:",
-    "pg-boss": "^12.39.0",
+    "pg-boss": "^12.41.0",
     "yaml": "^2.9.1",
     "zod": "catalog:"
   },
