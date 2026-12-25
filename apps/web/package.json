@@ -11,15 +11,15 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "^5.3.0",
-    "@fontsource/schibsted-grotesk": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/schibsted-grotesk": "^5.3.1",
     "@rosterdock/shared": "workspace:*",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.79.0",
-    "radix-ui": "1.8.1",
+    "lucide-react": "^1.94.0",
+    "radix-ui": "1.9.1",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "tailwind-merge": "^3.7.1"
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "catalog:",
